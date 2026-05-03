@@ -1,5 +1,31 @@
 # Releases
 
+## v0.0.2
+
+Status: ready to tag.
+
+Target: first desktop-facing Life Chronicle playable prototype.
+
+Included:
+
+- Life Chronicle UI architecture and design system. Completed in Milestone 18.
+- Tauri shell and command bridge over the `sim_core` API facade. Completed in Milestone 19.
+- Read-only Chronicle browser for Now, Self, People, Places, Plan, and Story. Completed in Milestone 20.
+- Weekly planner UI for action-target picks and validation. Completed in Milestone 21.
+- Week resolution recap plus save/load UI. Completed in Milestone 22.
+- UI quality pass, responsive desktop polish, accessibility basics, and screenshot smoke verification. Completed in Milestone 23.
+
+Release checklist:
+
+- `cargo fmt --all -- --check`
+- `cargo test`
+- `cd apps/chronicle && npm.cmd run build`
+- `cd apps/chronicle && npm.cmd run smoke:screenshots`
+- `cd apps/chronicle && npm.cmd run tauri -- --help`
+- `cd apps/chronicle && npm.cmd run tauri -- build --debug --no-bundle`
+
+See `docs/v0.0.2_roadmap.md`.
+
 ## v0.0.1
 
 Status: source release baseline.

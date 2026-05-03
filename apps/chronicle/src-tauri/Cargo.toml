@@ -1,0 +1,22 @@
+[package]
+name = "chronicle_app"
+version = "0.0.2"
+edition.workspace = true
+build = "build.rs"
+
+[lib]
+name = "chronicle_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "chronicle_app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.5.1", features = [] }
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sim_core = { path = "../../../crates/sim_core" }
+tauri = { version = "2.11.0", features = [] }

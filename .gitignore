@@ -1,3 +1,8 @@
 /target/
+/apps/chronicle/node_modules/
+/apps/chronicle/dist/
+/apps/chronicle/smoke-artifacts/
+/apps/chronicle/src-tauri/gen/
+/apps/chronicle/src-tauri/target/
 /saves/*.json
 !/saves/.gitkeep

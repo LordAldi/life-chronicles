@@ -6,7 +6,7 @@ The milestone order is intentionally incremental. Each step should leave the pro
 
 ## Current Status
 
-Completed through Milestone 12.
+Completed through Milestone 20.
 
 The current engine can:
 
@@ -25,6 +25,9 @@ The current engine can:
 - Emit structured event records from action effects.
 - Match event reactions by event type, tags, observer scope, and relationships.
 - Validate data-driven action requirements through a requirement registry.
+- Expose compact UI-facing API facade views for summary, inspection, menus, planning, NPC plans, week resolution, knowledge, and save metadata.
+- Open a minimal Tauri v2 + Svelte desktop shell that reads real summary data from `game/Core`.
+- Browse Now, Self, People, Places, Plan, and Story in a read-only desktop Life Chronicle UI.
 
 Useful smoke commands:
 
@@ -41,6 +44,9 @@ cargo run -p sim_cli -- effects --data game/Core
 cargo run -p sim_cli -- events --data game/Core
 cargo run -p sim_cli -- reactions --data game/Core
 cargo run -p sim_cli -- templates --data game/Core
+cd apps/chronicle
+npm.cmd run build
+npm.cmd run tauri -- --help
 ```
 
 ## Completed Milestones
@@ -605,6 +611,202 @@ Key proof:
 
 - Future Tauri commands can call facade methods instead of assembling CLI output or serializing engine internals.
 - `resolve-week --json` returns a report view with schedule, rounds, events, reactions, changes, text, errors, and final clock.
+
+## v0.0.2 Planned Milestones
+
+The next release target is the first desktop-facing Life Chronicle prototype.
+
+See:
+
+- `docs/v0.0.2_roadmap.md`
+- `docs/ui_architecture.md`
+- `docs/design_system.md`
+
+### Milestone 18: Life Chronicle UI Architecture And Design System
+
+Status: completed.
+
+Goal: define the life-stage-neutral UI architecture and high-school MVP design skin before implementing Tauri.
+
+Delivered:
+
+- `docs/ui_architecture.md`.
+- `docs/design_system.md`.
+- Life Chronicle navigation model: Now, Self, People, Places, Plan, and Story.
+- High-school MVP skin mapping without making the whole UI school-only.
+- Tauri command bridge rules over the Milestone 17 API facade.
+- Frontend state and plan-pick boundaries.
+- Reusable component patterns for pages, section navigation, entity lists, detail sheets, action cards, plan slots, recaps, knowledge rows, and error banners.
+
+Important rule:
+
+- Milestone 18 is documentation and product architecture only; no Tauri app or frontend code is included.
+
+### Milestone 19: Tauri Shell And Command Bridge
+
+Status: completed.
+
+Goal: create the minimal desktop app shell and expose the Milestone 17 API facade through Tauri commands.
+
+Delivered:
+
+- Tauri v2 + Svelte + TypeScript app scaffold in `apps/chronicle`.
+- `apps/chronicle/src-tauri` added to the Rust workspace.
+- Tauri Rust crate depends on `sim_core` by path.
+- Rust-owned app state stores the current `LoadedGame`, data root, and optional save path.
+- Default startup data root resolves to repo `game/Core`.
+- Tauri commands wrap the Milestone 17 facade:
+  - load game
+  - game summary
+  - entity panel
+  - action menu
+  - knowledge panel
+  - plan preview
+  - NPC plans
+  - resolve week
+  - save game
+  - load save
+- `resolve_week` replaces the server-owned runtime state with the resolved game.
+- `load_save` replaces the runtime state with the loaded save game.
+- `SaveSummaryView` gives save/load UI code compact metadata without exposing saved entities.
+- Minimal Life Chronicle shell renders Now, Self, People, Places, Plan, and Story sections.
+- The Now page shows real `api_game_summary()` data through a frontend invoke client.
+
+Important rule:
+
+- Frontend code calls the Tauri API client only; it does not reimplement simulation, requirements, travel, knowledge filtering, NPC planning, or resolution.
+
+Key proof:
+
+- `cargo check --workspace`
+- `npm.cmd run build`
+- `npm.cmd run tauri -- --help`
+
+### Milestone 20: Read-Only Chronicle Browser
+
+Status: completed.
+
+Goal: render Now, Self, People, Places, Plan, and Story as read-only UI pages.
+
+Delivered:
+
+- UI-safe entity directory facade in `sim_core`.
+- Tauri `entity_directory` command.
+- Typed Svelte API contracts for summary, directory, inspection, knowledge, action menus, and plan preview.
+- Read-only Life Chronicle sections:
+  - Now
+  - Self
+  - People
+  - Places
+  - Plan
+  - Story
+- Known-only browsing by default for the active actor.
+- People and Places directories sourced from `sim_core`, not hardcoded frontend defNames.
+- Entity detail sheets with tags, location, children, components, relationships, and action previews.
+- Story page with knowledge/rumor visibility that does not inspect hidden rumor entities.
+- Plan page placeholder that shows budget but does not mutate picks.
+
+Important rule:
+
+- Milestone 20 is browse-only; weekly plan editing starts in Milestone 21.
+
+Key proof:
+
+- `cargo test`
+- `npm.cmd run build`
+- `npm.cmd run tauri -- --help`
+
+### Milestone 21: Weekly Planner UI
+
+Status: completed.
+
+Goal: build a UI for selecting targets, adding action picks, and validating a weekly plan.
+
+Delivered:
+
+- Draft-aware plan action menu facade in `sim_core`.
+- Tauri `plan_action_menu` command.
+- Planner page target browser for People, Places, Clubs, Subjects, and Rumors.
+- Draft picks stored in frontend state only as action/target intent.
+- Frontend API client converts draft picks to `PlanPickInput` only at the command boundary.
+- Available/locked action cards sourced from draft-aware known-only menus.
+- Add, remove, move up, and move down controls for draft picks.
+- Live plan validation through the `plan_preview` command.
+- Plan slots show action cost, travel cost, total cost, and travel path when available.
+- Prior valid state-changing picks affect later draft menus, so `Look For Rumors` can unlock `Confront Kenji` in the same draft week.
+
+Important rules:
+
+- The Plan page mutates only local frontend draft picks.
+- No week resolution, save/load UI, or Rust-owned world mutation is included yet.
+- Frontend code does not compute requirements, travel, knowledge, costs, or validity.
+
+Key proof:
+
+- The player can build and reorder a weekly draft in the desktop app.
+- Over-budget or invalid drafts show API validation messages.
+- Known-only draft menus keep rumor actions hidden until an enabling prior pick changes the cloned validation state.
+
+### Milestone 22: Resolve Week, Chronicle Recap, And Save/Load UI
+
+Status: completed.
+
+Goal: complete the first graphical playable loop: plan, resolve, read recap, save, and load.
+
+Delivered:
+
+- `Resolve Week` flow on the Plan page.
+- Valid draft plans can be committed through the existing Rust-owned Tauri `resolve_week` command.
+- Successful resolution stores a session `lastResolution`, clears the local draft, refreshes visible state from Rust, and opens Story.
+- Story page renders the latest week as a Chronicle recap with:
+  - final week/tick
+  - player plan budget summary
+  - NPC plan count
+  - round-by-round rendered text
+  - events
+  - reactions
+  - notable stat and relationship changes
+- Save/load strip with editable JSON paths.
+- Relative save/load paths resolve under the workspace root in development.
+- Save success shows version, week, and entity count.
+- Load success replaces Rust-owned state, clears the draft and recap, refreshes known-only browser data, and keeps the app in player-facing mode.
+- Frontend API contracts now type NPC plan and week resolution reports instead of using broad unknown views.
+
+Important rules:
+
+- The frontend still never computes validation, resolution, NPC planning, save/load, travel, requirements, or knowledge filtering.
+- `lastResolution` is session UI state only; save files persist runtime world state, not recap history.
+- No native file picker or packaged installer work is included.
+
+Key proof:
+
+- A player can build a plan, resolve it, read the recap, save the result, and load the saved runtime state back into the app.
+
+### Milestone 23: UI Quality Pass For v0.0.2
+
+Status: completed.
+
+Goal: polish the first UI prototype enough to tag `v0.0.2`.
+
+Delivered:
+
+- Responsive desktop and narrow-desktop layout pass.
+- Top bar, save/load strip, section nav, browser grids, planner grid, recap columns, and plan slots wrap or stack cleanly.
+- Visible focus states for buttons, inputs, summaries, filters, directory rows, planner controls, and section navigation.
+- Clearer disabled/invalid text for plan resolution.
+- Non-destructive save/load status and error messages.
+- Deterministic frontend smoke mode for representative browser-only rendering.
+- Playwright screenshot smoke script covering Now, Self, People, Places, Plan, and Story at two desktop widths.
+- README and release docs updated with the v0.0.2 verification checklist.
+
+Important rules:
+
+- No simulation rules, content, save format changes, native file picker, packaged installer, or major redesign were added.
+- Smoke mode is frontend-only verification and does not replace Rust/Tauri integration checks.
+
+Key proof:
+
+- The app can be verified with Rust tests, frontend build, Tauri debug build, and screenshot smoke before tagging `v0.0.2`.
 
 ## Milestone Design Rules
 

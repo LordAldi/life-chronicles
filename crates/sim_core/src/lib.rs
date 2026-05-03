@@ -568,6 +568,14 @@ pub struct EntityReferenceView {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct EntityDirectoryEntryView {
+    pub entity: EntityReferenceView,
+    pub parent_location: Option<EntityReferenceView>,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ComponentInspectionView {
     pub component_name: String,
     pub data: Value,
@@ -617,6 +625,19 @@ pub struct EntityPanelRequest {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct EntityDirectoryRequest {
+    #[serde(default)]
+    pub actor_context: Option<String>,
+    #[serde(default)]
+    pub known_only: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub kinds: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ActionMenuRequest {
     pub actor_def_name: String,
     pub target_def_name: String,
@@ -638,6 +659,19 @@ pub struct PlanPreviewRequest {
     pub actor_def_name: String,
     #[serde(default)]
     pub picks: Vec<PlanPickInput>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanActionMenuRequest {
+    pub actor_def_name: String,
+    pub target_def_name: String,
+    #[serde(default)]
+    pub prior_picks: Vec<PlanPickInput>,
+    #[serde(default)]
+    pub known_only: bool,
+    #[serde(default)]
+    pub available_only: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -704,6 +738,14 @@ pub struct EntityPanelView {
     pub entity: EntityInspectionView,
     pub perspective: Option<EntityReferenceView>,
     pub known_only: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityDirectoryView {
+    pub perspective: Option<EntityReferenceView>,
+    pub known_only: bool,
+    pub entries: Vec<EntityDirectoryEntryView>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -882,6 +924,17 @@ pub struct SaveData {
     pub clock: SaveClock,
     pub active_mods: Vec<ActiveModSaveEntry>,
     pub entities: Vec<RuntimeEntity>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSummaryView {
+    pub path: Option<String>,
+    pub save_version: u32,
+    pub engine_version: String,
+    pub clock: SaveClock,
+    pub active_mods: Vec<ActiveModSaveEntry>,
+    pub entity_count: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -1752,6 +1805,18 @@ impl LoadedGame {
         }
     }
 
+    pub fn save_summary_view(&self, path: Option<String>) -> SaveSummaryView {
+        let save = self.to_save_data();
+        SaveSummaryView {
+            path,
+            save_version: save.save_version,
+            engine_version: save.engine_version,
+            clock: save.clock,
+            active_mods: save.active_mods,
+            entity_count: save.entities.len(),
+        }
+    }
+
     pub fn from_save_data(
         mut base_game: LoadedGame,
         save: SaveData,
@@ -1919,6 +1984,71 @@ impl LoadedGame {
         })
     }
 
+    pub fn api_entity_directory(
+        &self,
+        request: EntityDirectoryRequest,
+    ) -> std::result::Result<EntityDirectoryView, ApiErrorView> {
+        let observer = if request.known_only {
+            Some(request.actor_context.as_deref().ok_or_else(|| {
+                api_error(
+                    "missing_actor_context",
+                    "known-only entity directories require actorContext",
+                    serde_json::json!({}),
+                )
+            })?)
+        } else {
+            request.actor_context.as_deref()
+        };
+
+        if let Some(observer_def_name) = observer {
+            if self.world.entity_for_def(observer_def_name).is_none() {
+                return Err(api_error(
+                    "unknown_actor",
+                    format!("unknown actor `{observer_def_name}`"),
+                    serde_json::json!({ "actorDefName": observer_def_name }),
+                ));
+            }
+        }
+
+        let entries = self
+            .world
+            .entities
+            .iter()
+            .filter(|entity| {
+                if let Some(observer_def_name) = observer {
+                    if request.known_only
+                        && self.is_entity_hidden_from(&entity.def_name, observer_def_name)
+                    {
+                        return false;
+                    }
+                }
+
+                let reference = self.entity_reference_view(&entity.def_name);
+                if !request.kinds.is_empty()
+                    && !request.kinds.iter().any(|kind| kind == &reference.kind)
+                {
+                    return false;
+                }
+                if !request.tags.is_empty()
+                    && !reference
+                        .tags
+                        .iter()
+                        .any(|tag| request.tags.iter().any(|requested| requested == tag))
+                {
+                    return false;
+                }
+                true
+            })
+            .map(|entity| self.entity_directory_entry_view(&entity.def_name))
+            .collect();
+
+        Ok(EntityDirectoryView {
+            perspective: observer.map(|def_name| self.entity_reference_view(def_name)),
+            known_only: request.known_only,
+            entries,
+        })
+    }
+
     pub fn api_action_menu(
         &self,
         request: ActionMenuRequest,
@@ -1964,6 +2094,21 @@ impl LoadedGame {
         self.weekly_plan_report(&plan)
     }
 
+    pub fn api_plan_action_menu(
+        &self,
+        request: PlanActionMenuRequest,
+    ) -> std::result::Result<ActionMenuPanelView, ApiErrorView> {
+        let validation_game =
+            self.validation_game_after_plan_prefix(&request.actor_def_name, &request.prior_picks);
+
+        validation_game.api_action_menu(ActionMenuRequest {
+            actor_def_name: request.actor_def_name,
+            target_def_name: request.target_def_name,
+            known_only: request.known_only,
+            available_only: request.available_only,
+        })
+    }
+
     pub fn api_npc_plans(
         &self,
         request: NpcPlanRequest,
@@ -2002,8 +2147,19 @@ impl LoadedGame {
         &self,
         request: ResolveWeekRequest,
     ) -> std::result::Result<WeekResolutionReportView, ApiErrorView> {
+        self.api_resolve_week_with_resolved_game(request)
+            .map(|(report, _)| report)
+    }
+
+    pub fn api_resolve_week_with_resolved_game(
+        &self,
+        request: ResolveWeekRequest,
+    ) -> std::result::Result<(WeekResolutionReportView, LoadedGame), ApiErrorView> {
         match self.resolve_week(&request.actor_def_name, &request.picks) {
-            Ok(resolution) => Ok(resolution.resolved_game.week_resolution_report(&resolution)),
+            Ok(resolution) => {
+                let report = resolution.resolved_game.week_resolution_report(&resolution);
+                Ok((report, resolution.resolved_game))
+            }
             Err(WeekResolutionFailure::Schedule(WeeklyScheduleError::InvalidPlayerPlan {
                 plan,
             })) => Err(api_error(
@@ -2154,6 +2310,12 @@ impl LoadedGame {
                 .any(|action_id| action_id == &entry.action_id)
         });
         Ok(menu)
+    }
+
+    fn is_entity_hidden_from(&self, entity_def_name: &str, observer_def_name: &str) -> bool {
+        self.unknown_topics_for_actor(observer_def_name)
+            .iter()
+            .any(|topic| topic.related_rumor.as_deref() == Some(entity_def_name))
     }
 
     fn action_menu_inspection_view_known_to(
@@ -2589,6 +2751,15 @@ impl LoadedGame {
             .collect()
     }
 
+    fn entity_directory_entry_view(&self, def_name: &str) -> EntityDirectoryEntryView {
+        let entity = self.entity_reference_view(def_name);
+        EntityDirectoryEntryView {
+            parent_location: self.parent_location_reference_for(def_name),
+            tags: entity.tags.clone(),
+            entity,
+        }
+    }
+
     fn entity_reference_view(&self, def_name: &str) -> EntityReferenceView {
         if let Some(entity) = self.world.entity_for_def(def_name) {
             EntityReferenceView {
@@ -2610,6 +2781,17 @@ impl LoadedGame {
                 tags: Vec::new(),
             }
         }
+    }
+
+    fn parent_location_reference_for(&self, def_name: &str) -> Option<EntityReferenceView> {
+        let parent_def_name = self
+            .world
+            .entity_for_def(def_name)?
+            .components
+            .get("Location")?
+            .get("parentID")?
+            .as_str()?;
+        Some(self.entity_reference_view(parent_def_name))
     }
 
     fn entity_kind<'a>(&self, entity: &'a RuntimeEntity) -> &'a str {
@@ -3308,6 +3490,19 @@ impl LoadedGame {
                 let _ = self.apply_command(&command);
             }
         }
+    }
+
+    fn validation_game_after_plan_prefix(
+        &self,
+        actor_def_name: &str,
+        picks: &[PlanPickInput],
+    ) -> LoadedGame {
+        let plan = self.build_weekly_plan(actor_def_name, picks);
+        let mut validation_game = self.clone();
+        for entry in &plan.entries {
+            validation_game.apply_plan_entry_state_for_future_validation(actor_def_name, entry);
+        }
+        validation_game
     }
 
     pub fn weekly_action_budget(&self) -> u64 {
@@ -7074,9 +7269,22 @@ mod tests {
             actor_context: Some("Actor_Player".to_owned()),
             known_only: true,
         })?)?;
+        serde_json::to_value(loaded.api_entity_directory(EntityDirectoryRequest {
+            actor_context: Some("Actor_Player".to_owned()),
+            known_only: true,
+            tags: vec!["student".to_owned()],
+            kinds: vec!["student".to_owned()],
+        })?)?;
         serde_json::to_value(loaded.api_action_menu(ActionMenuRequest {
             actor_def_name: "Actor_Player".to_owned(),
             target_def_name: "Actor_Kenji".to_owned(),
+            known_only: true,
+            available_only: false,
+        })?)?;
+        serde_json::to_value(loaded.api_plan_action_menu(PlanActionMenuRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            target_def_name: "Actor_Kenji".to_owned(),
+            prior_picks: picks.clone(),
             known_only: true,
             available_only: false,
         })?)?;
@@ -7099,6 +7307,7 @@ mod tests {
             actor_def_name: "Actor_Player".to_owned(),
             picks,
         })?)?;
+        serde_json::to_value(loaded.save_summary_view(Some("saves/week1.json".to_owned())))?;
 
         Ok(())
     }
@@ -7119,6 +7328,158 @@ mod tests {
                 .iter()
                 .any(|actor| actor.def_name == "Actor_Player")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn save_summary_view_reports_runtime_metadata_without_entities() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let summary = loaded.save_summary_view(Some("saves/week1.json".to_owned()));
+        let json = serde_json::to_value(&summary)?;
+
+        assert_eq!(summary.path.as_deref(), Some("saves/week1.json"));
+        assert_eq!(summary.save_version, CURRENT_SAVE_VERSION);
+        assert_eq!(summary.clock, SaveClock { tick: 0, week: 0 });
+        assert_eq!(summary.entity_count, loaded.world.entities.len());
+        assert_eq!(summary.active_mods.len(), 1);
+        assert!(json.get("entities").is_none());
+        assert!(json.get("entityCount").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn api_entity_directory_filters_by_tags_and_kinds() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        let students = loaded.api_entity_directory(EntityDirectoryRequest {
+            actor_context: Some("Actor_Player".to_owned()),
+            known_only: true,
+            tags: vec!["student".to_owned()],
+            kinds: vec!["student".to_owned(), "player".to_owned()],
+        })?;
+        assert!(
+            students
+                .entries
+                .iter()
+                .any(|entry| entry.entity.def_name == "Actor_Player")
+        );
+        assert!(
+            students
+                .entries
+                .iter()
+                .any(|entry| entry.entity.def_name == "Actor_Aki")
+        );
+        assert!(
+            students
+                .entries
+                .iter()
+                .all(|entry| entry.tags.iter().any(|tag| tag == "student"))
+        );
+
+        let places = loaded.api_entity_directory(EntityDirectoryRequest {
+            actor_context: Some("Actor_Player".to_owned()),
+            known_only: true,
+            tags: vec!["location".to_owned()],
+            kinds: vec!["location".to_owned()],
+        })?;
+        assert!(
+            places
+                .entries
+                .iter()
+                .any(|entry| entry.entity.def_name == "Zone_Courtyard")
+        );
+        assert!(
+            places
+                .entries
+                .iter()
+                .all(|entry| entry.entity.kind == "location")
+        );
+        assert!(
+            places
+                .entries
+                .iter()
+                .find(|entry| entry.entity.def_name == "Zone_Courtyard")
+                .and_then(|entry| entry.parent_location.as_ref())
+                .is_some_and(|parent| parent.def_name == "School_NorthbridgeHigh")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn api_entity_directory_known_only_omits_hidden_rumors() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        let omniscient = loaded.api_entity_directory(EntityDirectoryRequest {
+            actor_context: None,
+            known_only: false,
+            tags: vec!["rumor".to_owned()],
+            kinds: vec!["rumor".to_owned()],
+        })?;
+        assert!(
+            omniscient
+                .entries
+                .iter()
+                .any(|entry| entry.entity.def_name == "Rumor_Kenji_Courtyard_Argument")
+        );
+
+        let hidden = loaded.api_entity_directory(EntityDirectoryRequest {
+            actor_context: Some("Actor_Player".to_owned()),
+            known_only: true,
+            tags: vec!["rumor".to_owned()],
+            kinds: vec!["rumor".to_owned()],
+        })?;
+        assert!(
+            hidden
+                .entries
+                .iter()
+                .all(|entry| entry.entity.def_name != "Rumor_Kenji_Courtyard_Argument")
+        );
+
+        let resolved = loaded
+            .resolve_weekly_plan(
+                "Actor_Player",
+                &[pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+            )
+            .expect("rumor discovery should resolve")
+            .resolved_game;
+        let known = resolved.api_entity_directory(EntityDirectoryRequest {
+            actor_context: Some("Actor_Player".to_owned()),
+            known_only: true,
+            tags: vec!["rumor".to_owned()],
+            kinds: vec!["rumor".to_owned()],
+        })?;
+        assert!(
+            known
+                .entries
+                .iter()
+                .any(|entry| entry.entity.def_name == "Rumor_Kenji_Courtyard_Argument")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn api_entity_directory_errors_for_missing_or_unknown_known_only_actor() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        let missing_actor = loaded
+            .api_entity_directory(EntityDirectoryRequest {
+                actor_context: None,
+                known_only: true,
+                tags: Vec::new(),
+                kinds: Vec::new(),
+            })
+            .expect_err("known-only directory should require actor context");
+        assert_eq!(missing_actor.code, "missing_actor_context");
+
+        let unknown_actor = loaded
+            .api_entity_directory(EntityDirectoryRequest {
+                actor_context: Some("Actor_Missing".to_owned()),
+                known_only: true,
+                tags: Vec::new(),
+                kinds: Vec::new(),
+            })
+            .expect_err("unknown actor context should fail");
+        assert_eq!(unknown_actor.code, "unknown_actor");
         Ok(())
     }
 
@@ -7209,6 +7570,126 @@ mod tests {
     }
 
     #[test]
+    fn api_plan_action_menu_matches_normal_menu_without_prior_picks() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let normal = loaded.api_action_menu(ActionMenuRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            target_def_name: "Actor_Kenji".to_owned(),
+            known_only: true,
+            available_only: false,
+        })?;
+        let draft = loaded.api_plan_action_menu(PlanActionMenuRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            target_def_name: "Actor_Kenji".to_owned(),
+            prior_picks: Vec::new(),
+            known_only: true,
+            available_only: false,
+        })?;
+
+        let normal_entries = normal
+            .entries
+            .iter()
+            .map(|entry| (&entry.action_id, entry.is_available))
+            .collect::<Vec<_>>();
+        let draft_entries = draft
+            .entries
+            .iter()
+            .map(|entry| (&entry.action_id, entry.is_available))
+            .collect::<Vec<_>>();
+
+        assert_eq!(draft.actor.def_name, normal.actor.def_name);
+        assert_eq!(draft.target.def_name, normal.target.def_name);
+        assert_eq!(draft_entries, normal_entries);
+        Ok(())
+    }
+
+    #[test]
+    fn api_plan_action_menu_uses_prior_picks_to_unlock_later_rumor_actions() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let before = loaded.api_plan_action_menu(PlanActionMenuRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            target_def_name: "Actor_Kenji".to_owned(),
+            prior_picks: Vec::new(),
+            known_only: true,
+            available_only: false,
+        })?;
+        assert!(
+            !before
+                .entries
+                .iter()
+                .any(|entry| entry.action_id == "core.rumor.confront_kenji_argument")
+        );
+
+        let after = loaded.api_plan_action_menu(PlanActionMenuRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            target_def_name: "Actor_Kenji".to_owned(),
+            prior_picks: vec![pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+            known_only: true,
+            available_only: false,
+        })?;
+
+        assert!(after.entries.iter().any(|entry| {
+            entry.action_id == "core.rumor.confront_kenji_argument" && entry.is_available
+        }));
+        Ok(())
+    }
+
+    #[test]
+    fn api_plan_action_menu_keeps_gated_rumor_actions_hidden_before_enabling_pick() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let menu = loaded.api_plan_action_menu(PlanActionMenuRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            target_def_name: "Actor_Kenji".to_owned(),
+            prior_picks: Vec::new(),
+            known_only: true,
+            available_only: false,
+        })?;
+
+        assert!(
+            !menu
+                .entries
+                .iter()
+                .any(|entry| entry.action_id == "core.rumor.share_rumor")
+        );
+        assert!(
+            !menu
+                .entries
+                .iter()
+                .any(|entry| entry.action_id == "core.rumor.confront_kenji_argument")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn api_plan_action_menu_ignores_invalid_prior_picks() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let menu = loaded.api_plan_action_menu(PlanActionMenuRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            target_def_name: "Actor_Kenji".to_owned(),
+            prior_picks: vec![
+                pick("core.rumor.look_for_rumors", "Actor_Kenji"),
+                pick("core.action.missing", "Zone_Courtyard"),
+                pick("core.social.hang_out", "Subject_Math"),
+            ],
+            known_only: true,
+            available_only: false,
+        })?;
+
+        assert!(
+            menu.entries
+                .iter()
+                .any(|entry| entry.action_id == "core.social.hang_out" && entry.is_available)
+        );
+        assert!(
+            !menu
+                .entries
+                .iter()
+                .any(|entry| entry.action_id == "core.rumor.confront_kenji_argument")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn api_plan_preview_matches_weekly_plan_validation() -> Result<()> {
         let loaded = load_bundled_seed_data()?;
         let picks = vec![
@@ -7276,6 +7757,26 @@ mod tests {
         assert!(!json_text.contains("defNameIndex"));
         assert!(!json_text.contains("componentIndex"));
         assert!(!json_text.contains("locationChildrenIndex"));
+        Ok(())
+    }
+
+    #[test]
+    fn api_week_resolution_can_return_compact_report_and_resolved_game() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let (report, resolved_game) =
+            loaded.api_resolve_week_with_resolved_game(ResolveWeekRequest {
+                actor_def_name: "Actor_Player".to_owned(),
+                picks: vec![
+                    pick("core.rumor.look_for_rumors", "Zone_Courtyard"),
+                    pick("core.rumor.confront_kenji_argument", "Actor_Kenji"),
+                ],
+            })?;
+
+        assert_eq!(loaded.clock, SaveClock { tick: 0, week: 0 });
+        assert_eq!(report.final_clock, SaveClock { tick: 1, week: 1 });
+        assert_eq!(resolved_game.clock, SaveClock { tick: 1, week: 1 });
+        assert!(!report.rounds.is_empty());
+        assert!(!resolved_game.world.entities.is_empty());
         Ok(())
     }
 
