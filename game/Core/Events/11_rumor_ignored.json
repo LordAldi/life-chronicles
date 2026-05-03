@@ -1,0 +1,7 @@
+{
+  "eventType": "core.event.rumor_ignored",
+  "displayName": "Rumor Ignored",
+  "defaultTags": [
+    "rumor"
+  ]
+}

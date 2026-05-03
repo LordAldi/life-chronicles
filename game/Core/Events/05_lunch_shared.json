@@ -1,0 +1,8 @@
+{
+  "eventType": "core.event.lunch_shared",
+  "displayName": "Lunch Shared",
+  "defaultTags": [
+    "social",
+    "location"
+  ]
+}

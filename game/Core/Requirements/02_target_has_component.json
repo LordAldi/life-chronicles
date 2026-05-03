@@ -1,0 +1,7 @@
+{
+  "requirementType": "targetHasComponent",
+  "displayName": "Target Has Component",
+  "description": "Requires the target entity to have a named component.",
+  "executor": "engine",
+  "schema": "Schemas/Requirements/target_has_component.schema.json"
+}

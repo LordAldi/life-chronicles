@@ -1,0 +1,38 @@
+{
+  "defName": "Zone_Cafeteria",
+  "components": {
+    "Description": {
+      "name": "Cafeteria",
+      "definiteName": "Cafeteria",
+      "indefiniteName": "Cafeteria",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "School_NorthbridgeHigh"
+    },
+    "TravelNode": {
+      "nodeType": "room"
+    },
+    "Connections": {
+      "exits": {
+        "Homeroom": {
+          "target": "Zone_Homeroom1A"
+        },
+        "Classroom Wing": {
+          "target": "Zone_ClassroomWing"
+        },
+        "Courtyard": {
+          "target": "Zone_Courtyard"
+        }
+      }
+    },
+    "Tags": {
+      "values": [
+        "location",
+        "cafeteria",
+        "lunch_location",
+        "rumor_source"
+      ]
+    }
+  }
+}

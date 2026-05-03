@@ -1,0 +1,23 @@
+{
+  "defName": "City_Northbridge",
+  "components": {
+    "Description": {
+      "name": "Northbridge",
+      "definiteName": "Northbridge",
+      "indefiniteName": "Northbridge",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "Country_Fictional"
+    },
+    "TravelScope": {
+      "level": 2,
+      "scopeType": "city"
+    },
+    "Tags": {
+      "values": [
+        "city"
+      ]
+    }
+  }
+}

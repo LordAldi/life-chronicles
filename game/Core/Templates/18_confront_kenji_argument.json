@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.confront_kenji_argument",
+  "displayName": "Confront Kenji",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} asks {target.name} directly about the courtyard argument."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} brings up the rumor with {target.name}, carefully but plainly."
+    }
+  ]
+}

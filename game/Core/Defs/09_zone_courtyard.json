@@ -1,0 +1,40 @@
+{
+  "defName": "Zone_Courtyard",
+  "components": {
+    "Description": {
+      "name": "Courtyard",
+      "definiteName": "Courtyard",
+      "indefiniteName": "Courtyard",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "School_NorthbridgeHigh"
+    },
+    "TravelNode": {
+      "nodeType": "room"
+    },
+    "Connections": {
+      "exits": {
+        "Homeroom": {
+          "target": "Zone_Homeroom1A"
+        },
+        "Cafeteria": {
+          "target": "Zone_Cafeteria"
+        },
+        "Library": {
+          "target": "Zone_Library"
+        },
+        "Sports Field": {
+          "target": "Zone_SportsField"
+        }
+      }
+    },
+    "Tags": {
+      "values": [
+        "location",
+        "courtyard",
+        "rumor_source"
+      ]
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Toma",
+  "components": {
+    "Description": {
+      "name": "Toma",
+      "definiteName": "Toma",
+      "indefiniteName": "Toma",
+      "pronouns": "he/him/his/his/himself"
+    },
+    "Location": {
+      "parentID": "Zone_Courtyard"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "sports_club",
+      "traits": [
+        "impulsive",
+        "funny"
+      ]
+    },
+    "StudentState": {
+      "stress": 36,
+      "energy": 49
+    },
+    "Academics": {
+      "math": 43,
+      "science": 45,
+      "literature": 41,
+      "history": 47,
+      "physicalEducation": 69
+    },
+    "ExamPressure": {
+      "mathExamFear": 47
+    },
+    "SocialProfile": {
+      "confidence": 62,
+      "popularity": 64,
+      "discipline": 46,
+      "kindness": 57
+    },
+    "Reputation": {
+      "school": 55
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "sports_club"
+      ]
+    }
+  }
+}

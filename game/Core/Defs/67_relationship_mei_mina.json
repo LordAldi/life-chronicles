@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Mei_Actor_Mina",
+  "components": {
+    "Description": {
+      "name": "Mei -> Mina relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Mei",
+      "targetID": "Actor_Mina",
+      "trust": 45,
+      "familiarity": 52,
+      "affection": 12,
+      "rivalry": 0,
+      "respect": 28,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "clubmate",
+        "literature_club"
+      ]
+    }
+  }
+}

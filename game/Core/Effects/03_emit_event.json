@@ -1,0 +1,7 @@
+{
+  "effectType": "emitEvent",
+  "displayName": "Emit Event",
+  "executor": "engine",
+  "schema": "Schemas/Effects/emit_event.schema.json",
+  "description": "Creates a structured event record during plan resolution."
+}

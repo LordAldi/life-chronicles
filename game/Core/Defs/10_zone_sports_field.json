@@ -1,0 +1,30 @@
+{
+  "defName": "Zone_SportsField",
+  "components": {
+    "Description": {
+      "name": "Sports Field",
+      "definiteName": "Sports Field",
+      "indefiniteName": "Sports Field",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "School_NorthbridgeHigh"
+    },
+    "TravelNode": {
+      "nodeType": "room"
+    },
+    "Connections": {
+      "exits": {
+        "Courtyard": {
+          "target": "Zone_Courtyard"
+        }
+      }
+    },
+    "Tags": {
+      "values": [
+        "location",
+        "sports_field"
+      ]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "effectType": "modifyRelationshipField",
+  "displayName": "Modify Relationship Field",
+  "executor": "engine",
+  "schema": "Schemas/Effects/modify_relationship_field.schema.json",
+  "description": "Applies an integer delta to a relationship field between source and target entities."
+}

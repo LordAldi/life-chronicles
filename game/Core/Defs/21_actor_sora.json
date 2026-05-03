@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Sora",
+  "components": {
+    "Description": {
+      "name": "Sora",
+      "definiteName": "Sora",
+      "indefiniteName": "Sora",
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "Location": {
+      "parentID": "Zone_Courtyard"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "literature_club",
+      "traits": [
+        "observant",
+        "gentle"
+      ]
+    },
+    "StudentState": {
+      "stress": 29,
+      "energy": 54
+    },
+    "Academics": {
+      "math": 46,
+      "science": 52,
+      "literature": 75,
+      "history": 70,
+      "physicalEducation": 44
+    },
+    "ExamPressure": {
+      "mathExamFear": 44
+    },
+    "SocialProfile": {
+      "confidence": 52,
+      "popularity": 50,
+      "discipline": 68,
+      "kindness": 74
+    },
+    "Reputation": {
+      "school": 59
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "literature_club"
+      ]
+    }
+  }
+}

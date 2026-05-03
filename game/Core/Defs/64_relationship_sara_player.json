@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Sara_Actor_Player",
+  "components": {
+    "Description": {
+      "name": "Sara -> Player relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Sara",
+      "targetID": "Actor_Player",
+      "trust": 26,
+      "familiarity": 20,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 24,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "classmate",
+        "student_council"
+      ]
+    }
+  }
+}

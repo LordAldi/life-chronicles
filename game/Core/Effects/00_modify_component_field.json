@@ -1,0 +1,7 @@
+{
+  "effectType": "modifyComponentField",
+  "displayName": "Modify Component Field",
+  "executor": "engine",
+  "schema": "Schemas/Effects/modify_component_field.schema.json",
+  "description": "Applies an integer delta to a component field on the actor, target, or a literal entity."
+}

@@ -1,0 +1,7 @@
+{
+  "eventType": "core.event.sport_practiced",
+  "displayName": "Sport Practiced",
+  "defaultTags": [
+    "sport"
+  ]
+}

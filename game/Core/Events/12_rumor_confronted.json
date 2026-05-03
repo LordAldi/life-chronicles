@@ -1,0 +1,8 @@
+{
+  "eventType": "core.event.rumor_confronted",
+  "displayName": "Rumor Confronted",
+  "defaultTags": [
+    "rumor",
+    "social"
+  ]
+}

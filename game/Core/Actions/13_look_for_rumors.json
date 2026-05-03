@@ -1,0 +1,76 @@
+{
+  "actionID": "core.rumor.look_for_rumors",
+  "displayName": "Look For Rumors",
+  "category": "Rumor",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "allComponents": [
+      "Location"
+    ],
+    "allTags": [
+      "rumor_source"
+    ]
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Knowledge"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 18,
+    "repeatPenalty": 25,
+    "targetTagScores": {
+      "rumor_source": 20
+    },
+    "actorFieldScores": [
+      {
+        "component": "SocialProfile",
+        "field": "popularity",
+        "min": 60,
+        "score": 5
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "Knowledge",
+      "field": "kenjiCourtyardArgument",
+      "delta": 1
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "Rumor_Kenji_Courtyard_Argument",
+      "component": "Rumor",
+      "field": "heat",
+      "delta": 1
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.rumor_found",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "rumor"
+      ],
+      "payload": {
+        "rumor": "Rumor_Kenji_Courtyard_Argument"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.look_for_rumors",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "actionID": "core.club.attend",
+  "displayName": "Attend Club",
+  "category": "Club",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "allComponents": [
+      "Description",
+      "Club"
+    ],
+    "allTags": [
+      "club"
+    ]
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "StudentProfile"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 33,
+    "repeatPenalty": 12,
+    "targetTagScores": {
+      "club": 12,
+      "study_group": 8,
+      "sports_club": 8,
+      "literature_club": 8,
+      "student_council": 8
+    }
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "Reputation",
+      "field": "school",
+      "delta": 2
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "stress",
+      "delta": 1
+    },
+    {
+      "type": "modifyRelationshipField",
+      "source": "actor",
+      "target": "target",
+      "field": "familiarity",
+      "delta": 3,
+      "createIfMissing": true
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.club_attended",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "club"
+      ],
+      "payload": {
+        "club": "target"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.attend_club",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

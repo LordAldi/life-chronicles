@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.help_classmate",
+  "displayName": "Help Classmate",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} helps {target.name} work through homework."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} explains a tricky lesson to {target.name}."
+    }
+  ]
+}

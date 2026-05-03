@@ -1,0 +1,41 @@
+{
+  "defName": "Zone_Homeroom1A",
+  "components": {
+    "Description": {
+      "name": "Homeroom 1-A",
+      "definiteName": "Homeroom 1-A",
+      "indefiniteName": "Homeroom 1-A",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "School_NorthbridgeHigh"
+    },
+    "TravelNode": {
+      "nodeType": "room"
+    },
+    "Connections": {
+      "exits": {
+        "Classroom Wing": {
+          "target": "Zone_ClassroomWing"
+        },
+        "Cafeteria": {
+          "target": "Zone_Cafeteria"
+        },
+        "Courtyard": {
+          "target": "Zone_Courtyard"
+        },
+        "Library": {
+          "target": "Zone_Library"
+        }
+      }
+    },
+    "Tags": {
+      "values": [
+        "location",
+        "classroom",
+        "homeroom",
+        "study_location"
+      ]
+    }
+  }
+}

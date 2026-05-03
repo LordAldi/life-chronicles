@@ -1,0 +1,7 @@
+{
+  "componentName": "Location",
+  "storage": "core",
+  "indexedFields": [
+    "parentID"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "requirementType": "actorHasComponent",
+  "displayName": "Actor Has Component",
+  "description": "Requires the acting entity to have a named component.",
+  "executor": "engine",
+  "schema": "Schemas/Requirements/actor_has_component.schema.json"
+}

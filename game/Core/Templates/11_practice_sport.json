@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.practice_sport",
+  "displayName": "Practice Sport",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} practices hard at {target.definiteName}."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} spends time training at {target.definiteName}."
+    }
+  ]
+}

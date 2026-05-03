@@ -1,0 +1,24 @@
+{
+  "defName": "Rumor_Coach_Sports_Tryouts",
+  "components": {
+    "Description": {
+      "name": "sports tryout practice rumor",
+      "definiteName": "the sports tryout practice rumor",
+      "indefiniteName": "a rumor about early sports tryout practice",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Rumor": {
+      "summary": "Coach Sato may be watching informal sports practice before tryout notices go up.",
+      "subjectID": "Staff_Sato",
+      "locationID": "Zone_SportsField",
+      "heat": 0,
+      "credibility": 50
+    },
+    "Tags": {
+      "values": [
+        "rumor",
+        "sports_tryout_practice"
+      ]
+    }
+  }
+}

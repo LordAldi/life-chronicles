@@ -1,0 +1,37 @@
+{
+  "defName": "Zone_ClassroomWing",
+  "components": {
+    "Description": {
+      "name": "Classroom Wing",
+      "definiteName": "Classroom Wing",
+      "indefiniteName": "Classroom Wing",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "School_NorthbridgeHigh"
+    },
+    "TravelNode": {
+      "nodeType": "room"
+    },
+    "Connections": {
+      "exits": {
+        "Homeroom": {
+          "target": "Zone_Homeroom1A"
+        },
+        "Library": {
+          "target": "Zone_Library"
+        },
+        "Cafeteria": {
+          "target": "Zone_Cafeteria"
+        }
+      }
+    },
+    "Tags": {
+      "values": [
+        "location",
+        "classroom_wing",
+        "study_location"
+      ]
+    }
+  }
+}

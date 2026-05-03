@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.ask_about_aki_library_study_group",
+  "displayName": "Ask About Aki's Study Group",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} quietly asks around {target.definiteName} about Aki."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} catches a few library whispers about Aki."
+    }
+  ]
+}

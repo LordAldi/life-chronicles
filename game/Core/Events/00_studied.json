@@ -1,0 +1,7 @@
+{
+  "eventType": "core.event.studied",
+  "displayName": "Studied",
+  "defaultTags": [
+    "academic"
+  ]
+}

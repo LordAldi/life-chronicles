@@ -1,0 +1,25 @@
+{
+  "defName": "Relationship_Actor_Aki_Staff_Ito",
+  "components": {
+    "Description": {
+      "name": "Aki -> Ito relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Aki",
+      "targetID": "Staff_Ito",
+      "trust": 28,
+      "familiarity": 20,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 38,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "teacher"
+      ]
+    }
+  }
+}

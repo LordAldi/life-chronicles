@@ -1,0 +1,7 @@
+{
+  "requirementType": "actorHasTag",
+  "displayName": "Actor Has Tag",
+  "description": "Requires the acting entity to have a named tag in Tags.values.",
+  "executor": "engine",
+  "schema": "Schemas/Requirements/actor_has_tag.schema.json"
+}

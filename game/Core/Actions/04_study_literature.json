@@ -1,0 +1,72 @@
+{
+  "actionID": "core.academics.study_literature",
+  "displayName": "Study Literature",
+  "category": "Academic",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "target": "Subject_Literature"
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Academics"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 31,
+    "repeatPenalty": 15,
+    "targetDefNameScores": {
+      "Subject_Literature": 20
+    },
+    "actorFieldScores": [
+      {
+        "component": "Academics",
+        "field": "literature",
+        "max": 55,
+        "score": 10
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "Academics",
+      "field": "literature",
+      "delta": 5
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "stress",
+      "delta": 3
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.studied",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "academic",
+        "literature"
+      ],
+      "payload": {
+        "subject": "literature"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.study_literature",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

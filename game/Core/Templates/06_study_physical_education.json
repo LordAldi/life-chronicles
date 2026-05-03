@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.study_physical_education",
+  "displayName": "Study Physical Education",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} studies training form for {target.definiteName}."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} practices the theory behind movement."
+    }
+  ]
+}

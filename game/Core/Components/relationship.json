@@ -1,0 +1,8 @@
+{
+  "componentName": "Relationship",
+  "storage": "opaque",
+  "indexedFields": [
+    "sourceID",
+    "targetID"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.study_history",
+  "displayName": "Study History",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} builds a timeline for {target.definiteName}."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} reviews old events and dates."
+    }
+  ]
+}

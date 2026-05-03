@@ -1,0 +1,81 @@
+{
+  "actionID": "core.academics.study",
+  "displayName": "Study",
+  "category": "Academic",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "anyTags": [
+      "subject",
+      "study_location"
+    ]
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Academics"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 35,
+    "repeatPenalty": 15,
+    "targetTagScores": {
+      "subject": 15,
+      "study_location": 5
+    },
+    "actorFieldScores": [
+      {
+        "component": "Academics",
+        "field": "math",
+        "max": 55,
+        "score": 10
+      },
+      {
+        "component": "ExamPressure",
+        "field": "mathExamFear",
+        "min": 60,
+        "score": 10
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "Academics",
+      "field": "math",
+      "delta": 5
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "stress",
+      "delta": 3
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.studied",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "academic"
+      ],
+      "payload": {
+        "subject": "target"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.study",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

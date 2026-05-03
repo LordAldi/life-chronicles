@@ -1,0 +1,26 @@
+{
+  "defName": "Staff_Mori",
+  "components": {
+    "Description": {
+      "name": "Librarian Mori",
+      "definiteName": "Librarian Mori",
+      "indefiniteName": "Librarian Mori",
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "Location": {
+      "parentID": "Zone_Library"
+    },
+    "StaffProfile": {
+      "role": "librarian",
+      "subject": "library",
+      "discipline": 62,
+      "approachability": 73
+    },
+    "Tags": {
+      "values": [
+        "staff",
+        "librarian"
+      ]
+    }
+  }
+}

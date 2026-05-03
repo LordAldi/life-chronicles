@@ -1,0 +1,23 @@
+{
+  "defName": "Country_Fictional",
+  "components": {
+    "Description": {
+      "name": "Fictional Country",
+      "definiteName": "Fictional Country",
+      "indefiniteName": "Fictional Country",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "World_Earth"
+    },
+    "TravelScope": {
+      "level": 1,
+      "scopeType": "country"
+    },
+    "Tags": {
+      "values": [
+        "country"
+      ]
+    }
+  }
+}

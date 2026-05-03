@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.study",
+  "displayName": "Study",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} studies {target.definiteName} with a stack of notes."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} spends the week drilling {target.definiteName}."
+    }
+  ]
+}

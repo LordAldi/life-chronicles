@@ -1,0 +1,59 @@
+{
+  "defName": "Actor_Kenji",
+  "components": {
+    "Description": {
+      "name": "Kenji",
+      "definiteName": "Kenji",
+      "indefiniteName": "Kenji",
+      "pronouns": "he/him/his/his/himself"
+    },
+    "Location": {
+      "parentID": "Zone_Courtyard"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "sports_club",
+      "traits": [
+        "blunt",
+        "restless"
+      ]
+    },
+    "StudentState": {
+      "stress": 48,
+      "energy": 42
+    },
+    "Academics": {
+      "math": 47,
+      "science": 43,
+      "literature": 38,
+      "history": 49,
+      "physicalEducation": 74
+    },
+    "ExamPressure": {
+      "mathExamFear": 43
+    },
+    "SocialProfile": {
+      "confidence": 60,
+      "popularity": 58,
+      "discipline": 41,
+      "kindness": 44
+    },
+    "Reputation": {
+      "school": 49
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "sports_club",
+        "kenji"
+      ]
+    }
+  }
+}

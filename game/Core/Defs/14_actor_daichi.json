@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Daichi",
+  "components": {
+    "Description": {
+      "name": "Daichi",
+      "definiteName": "Daichi",
+      "indefiniteName": "Daichi",
+      "pronouns": "he/him/his/his/himself"
+    },
+    "Location": {
+      "parentID": "Zone_SportsField"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "sports_club",
+      "traits": [
+        "competitive",
+        "loyal"
+      ]
+    },
+    "StudentState": {
+      "stress": 25,
+      "energy": 60
+    },
+    "Academics": {
+      "math": 44,
+      "science": 46,
+      "literature": 36,
+      "history": 42,
+      "physicalEducation": 80
+    },
+    "ExamPressure": {
+      "mathExamFear": 46
+    },
+    "SocialProfile": {
+      "confidence": 58,
+      "popularity": 62,
+      "discipline": 50,
+      "kindness": 52
+    },
+    "Reputation": {
+      "school": 56
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "sports_club"
+      ]
+    }
+  }
+}

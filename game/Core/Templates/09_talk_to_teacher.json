@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.talk_to_teacher",
+  "displayName": "Talk To Teacher",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} asks {target.name} for guidance."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} talks with {target.name} after class."
+    }
+  ]
+}

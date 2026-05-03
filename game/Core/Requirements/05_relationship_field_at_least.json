@@ -1,0 +1,7 @@
+{
+  "requirementType": "relationshipFieldAtLeast",
+  "displayName": "Relationship Field At Least",
+  "description": "Requires an integer field on a relationship entity to be at least a configured value.",
+  "executor": "engine",
+  "schema": "Schemas/Requirements/relationship_field_at_least.schema.json"
+}

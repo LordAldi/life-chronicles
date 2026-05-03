@@ -1,0 +1,8 @@
+{
+  "eventType": "core.event.rumor_shared",
+  "displayName": "Rumor Shared",
+  "defaultTags": [
+    "rumor",
+    "social"
+  ]
+}

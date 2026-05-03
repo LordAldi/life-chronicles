@@ -1,0 +1,24 @@
+{
+  "defName": "Rumor_Aki_Library_StudyGroup",
+  "components": {
+    "Description": {
+      "name": "Aki library study group rumor",
+      "definiteName": "the Aki library study group rumor",
+      "indefiniteName": "a rumor about Aki joining a library study group",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Rumor": {
+      "summary": "Aki has been seen joining a small study group in the library after class.",
+      "subjectID": "Actor_Aki",
+      "locationID": "Zone_Library",
+      "heat": 0,
+      "credibility": 55
+    },
+    "Tags": {
+      "values": [
+        "rumor",
+        "aki_library_study_group"
+      ]
+    }
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "actionID": "core.social.study_together",
+  "displayName": "Study Together",
+  "category": "Academic",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "allComponents": [
+      "Description",
+      "Location",
+      "Academics"
+    ],
+    "allTags": [
+      "student"
+    ],
+    "allowSelf": false
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Academics"
+    },
+    {
+      "type": "targetHasComponent",
+      "component": "Academics"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 34,
+    "repeatPenalty": 18,
+    "targetTagScores": {
+      "student": 10
+    },
+    "actorFieldScores": [
+      {
+        "component": "StudentState",
+        "field": "stress",
+        "max": 45,
+        "score": 5
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "Academics",
+      "field": "math",
+      "delta": 2
+    },
+    {
+      "type": "modifyRelationshipField",
+      "source": "actor",
+      "target": "target",
+      "field": "respect",
+      "delta": 2,
+      "createIfMissing": true
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.project_worked",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "academic",
+        "social"
+      ],
+      "payload": {
+        "activity": "study_together"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.study_together",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

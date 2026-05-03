@@ -1,0 +1,27 @@
+{
+  "defName": "Staff_Ito",
+  "components": {
+    "Description": {
+      "name": "Mr. Ito",
+      "definiteName": "Mr. Ito",
+      "indefiniteName": "Mr. Ito",
+      "pronouns": "he/him/his/his/himself"
+    },
+    "Location": {
+      "parentID": "Zone_ClassroomWing"
+    },
+    "StaffProfile": {
+      "role": "math teacher",
+      "subject": "math",
+      "discipline": 80,
+      "approachability": 54
+    },
+    "Tags": {
+      "values": [
+        "staff",
+        "teacher",
+        "math_teacher"
+      ]
+    }
+  }
+}

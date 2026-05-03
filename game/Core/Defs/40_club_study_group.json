@@ -1,0 +1,26 @@
+{
+  "defName": "Club_StudyGroup",
+  "components": {
+    "Description": {
+      "name": "Study Group",
+      "definiteName": "the Study Group",
+      "indefiniteName": "a Study Group",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "Zone_Library"
+    },
+    "Club": {
+      "clubID": "Club_StudyGroup",
+      "advisorID": "Staff_Ito",
+      "meetingLocationID": "Zone_Library",
+      "focusTag": "study_group"
+    },
+    "Tags": {
+      "values": [
+        "club",
+        "study_group"
+      ]
+    }
+  }
+}

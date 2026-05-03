@@ -1,0 +1,17 @@
+{
+  "defName": "Subject_Science",
+  "components": {
+    "Description": {
+      "name": "Science",
+      "definiteName": "Science",
+      "indefiniteName": "Science",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Tags": {
+      "values": [
+        "subject",
+        "science"
+      ]
+    }
+  }
+}

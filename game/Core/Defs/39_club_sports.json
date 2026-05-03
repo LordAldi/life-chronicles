@@ -1,0 +1,26 @@
+{
+  "defName": "Club_Sports",
+  "components": {
+    "Description": {
+      "name": "Sports Club",
+      "definiteName": "the Sports Club",
+      "indefiniteName": "a Sports Club",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "Zone_SportsField"
+    },
+    "Club": {
+      "clubID": "Club_Sports",
+      "advisorID": "Staff_Sato",
+      "meetingLocationID": "Zone_SportsField",
+      "focusTag": "sports_club"
+    },
+    "Tags": {
+      "values": [
+        "club",
+        "sports_club"
+      ]
+    }
+  }
+}

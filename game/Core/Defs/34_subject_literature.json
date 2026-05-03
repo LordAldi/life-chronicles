@@ -1,0 +1,17 @@
+{
+  "defName": "Subject_Literature",
+  "components": {
+    "Description": {
+      "name": "Literature",
+      "definiteName": "Literature",
+      "indefiniteName": "Literature",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Tags": {
+      "values": [
+        "subject",
+        "literature"
+      ]
+    }
+  }
+}

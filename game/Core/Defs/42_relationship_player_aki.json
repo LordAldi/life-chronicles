@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Player_Club_StudyGroup",
+  "components": {
+    "Description": {
+      "name": "Actor_Player -> Club_StudyGroup relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Player",
+      "targetID": "Club_StudyGroup",
+      "trust": 28,
+      "familiarity": 22,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 20,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "club",
+        "study_group"
+      ]
+    }
+  }
+}

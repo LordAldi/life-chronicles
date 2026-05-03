@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Aki_Actor_Player",
+  "components": {
+    "Description": {
+      "name": "Aki -> Player relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Aki",
+      "targetID": "Actor_Player",
+      "trust": 32,
+      "familiarity": 35,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 20,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "classmate",
+        "study_group"
+      ]
+    }
+  }
+}

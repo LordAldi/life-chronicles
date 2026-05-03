@@ -1,0 +1,7 @@
+{
+  "requirementType": "targetHasTag",
+  "displayName": "Target Has Tag",
+  "description": "Requires the target entity to have a named tag in Tags.values.",
+  "executor": "engine",
+  "schema": "Schemas/Requirements/target_has_tag.schema.json"
+}

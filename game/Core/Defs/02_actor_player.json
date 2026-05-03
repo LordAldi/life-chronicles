@@ -1,0 +1,57 @@
+{
+  "defName": "Actor_Player",
+  "components": {
+    "Description": {
+      "name": "Player",
+      "definiteName": "Player",
+      "indefiniteName": "Player",
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "Location": {
+      "parentID": "Zone_Homeroom1A"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "study_group",
+      "traits": [
+        "steady",
+        "observant"
+      ]
+    },
+    "StudentState": {
+      "stress": 20,
+      "energy": 50
+    },
+    "Academics": {
+      "math": 50,
+      "science": 48,
+      "literature": 52,
+      "history": 46,
+      "physicalEducation": 44
+    },
+    "ExamPressure": {
+      "mathExamFear": 40
+    },
+    "SocialProfile": {
+      "confidence": 42,
+      "popularity": 35,
+      "discipline": 55,
+      "kindness": 60
+    },
+    "Reputation": {
+      "school": 45
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "player"
+      ]
+    }
+  }
+}

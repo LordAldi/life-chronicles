@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Player_Actor_Noa",
+  "components": {
+    "Description": {
+      "name": "Player -> Noa relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Player",
+      "targetID": "Actor_Noa",
+      "trust": 22,
+      "familiarity": 12,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 18,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "classmate",
+        "literature_club"
+      ]
+    }
+  }
+}

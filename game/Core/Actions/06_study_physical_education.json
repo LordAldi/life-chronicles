@@ -1,0 +1,72 @@
+{
+  "actionID": "core.academics.study_physical_education",
+  "displayName": "Study Physical Education",
+  "category": "Academic",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "target": "Subject_PhysicalEducation"
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Academics"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 29,
+    "repeatPenalty": 15,
+    "targetDefNameScores": {
+      "Subject_PhysicalEducation": 20
+    },
+    "actorFieldScores": [
+      {
+        "component": "Academics",
+        "field": "physicalEducation",
+        "max": 55,
+        "score": 10
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "Academics",
+      "field": "physicalEducation",
+      "delta": 5
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "energy",
+      "delta": -4
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.studied",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "academic",
+        "physical_education"
+      ],
+      "payload": {
+        "subject": "physicalEducation"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.study_physical_education",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

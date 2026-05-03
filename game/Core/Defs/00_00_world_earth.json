@@ -1,0 +1,20 @@
+{
+  "defName": "World_Earth",
+  "components": {
+    "Description": {
+      "name": "Earth",
+      "definiteName": "Earth",
+      "indefiniteName": "Earth",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "TravelScope": {
+      "level": 0,
+      "scopeType": "world"
+    },
+    "Tags": {
+      "values": [
+        "world"
+      ]
+    }
+  }
+}

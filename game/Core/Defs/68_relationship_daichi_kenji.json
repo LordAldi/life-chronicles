@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Daichi_Actor_Kenji",
+  "components": {
+    "Description": {
+      "name": "Daichi -> Kenji relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Daichi",
+      "targetID": "Actor_Kenji",
+      "trust": 35,
+      "familiarity": 46,
+      "affection": 0,
+      "rivalry": 12,
+      "respect": 25,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "clubmate",
+        "sports_club"
+      ]
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Ren",
+  "components": {
+    "Description": {
+      "name": "Ren",
+      "definiteName": "Ren",
+      "indefiniteName": "Ren",
+      "pronouns": "he/him/his/his/himself"
+    },
+    "Location": {
+      "parentID": "Zone_Homeroom1A"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "study_group",
+      "traits": [
+        "calm",
+        "reliable"
+      ]
+    },
+    "StudentState": {
+      "stress": 21,
+      "energy": 60
+    },
+    "Academics": {
+      "math": 69,
+      "science": 65,
+      "literature": 58,
+      "history": 63,
+      "physicalEducation": 46
+    },
+    "ExamPressure": {
+      "mathExamFear": 21
+    },
+    "SocialProfile": {
+      "confidence": 50,
+      "popularity": 48,
+      "discipline": 78,
+      "kindness": 64
+    },
+    "Reputation": {
+      "school": 63
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "study_group"
+      ]
+    }
+  }
+}

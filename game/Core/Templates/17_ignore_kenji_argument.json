@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.ignore_kenji_argument",
+  "displayName": "Ignore Rumor",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} lets {target.definiteName} fade into the background."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} decides not to feed {target.definiteName}."
+    }
+  ]
+}

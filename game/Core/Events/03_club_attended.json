@@ -1,0 +1,7 @@
+{
+  "eventType": "core.event.club_attended",
+  "displayName": "Club Attended",
+  "defaultTags": [
+    "club"
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "actionID": "core.academics.study_history",
+  "displayName": "Study History",
+  "category": "Academic",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "target": "Subject_History"
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Academics"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 30,
+    "repeatPenalty": 15,
+    "targetDefNameScores": {
+      "Subject_History": 20
+    },
+    "actorFieldScores": [
+      {
+        "component": "Academics",
+        "field": "history",
+        "max": 55,
+        "score": 10
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "Academics",
+      "field": "history",
+      "delta": 5
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "stress",
+      "delta": 3
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.studied",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "academic",
+        "history"
+      ],
+      "payload": {
+        "subject": "history"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.study_history",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

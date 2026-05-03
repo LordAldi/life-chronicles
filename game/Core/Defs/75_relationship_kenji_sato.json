@@ -1,0 +1,25 @@
+{
+  "defName": "Relationship_Actor_Kenji_Staff_Sato",
+  "components": {
+    "Description": {
+      "name": "Kenji -> Sato relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Kenji",
+      "targetID": "Staff_Sato",
+      "trust": 30,
+      "familiarity": 30,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 42,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "coach"
+      ]
+    }
+  }
+}

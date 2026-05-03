@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Ayane_Actor_Sara",
+  "components": {
+    "Description": {
+      "name": "Ayane -> Sara relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Ayane",
+      "targetID": "Actor_Sara",
+      "trust": 20,
+      "familiarity": 32,
+      "affection": 0,
+      "rivalry": 18,
+      "respect": 35,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "clubmate",
+        "student_council"
+      ]
+    }
+  }
+}

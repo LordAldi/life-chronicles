@@ -1,0 +1,7 @@
+{
+  "requirementType": "actorFieldAtLeast",
+  "displayName": "Actor Field At Least",
+  "description": "Requires an integer field on the acting entity to be at least a configured value.",
+  "executor": "engine",
+  "schema": "Schemas/Requirements/actor_field_at_least.schema.json"
+}

@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.hang_out",
+  "displayName": "Hang Out",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} spends easy time with {target.name}."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} catches up with {target.name} between classes."
+    }
+  ]
+}

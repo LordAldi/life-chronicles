@@ -1,0 +1,7 @@
+{
+  "eventType": "core.event.rested",
+  "displayName": "Rested",
+  "defaultTags": [
+    "personal"
+  ]
+}

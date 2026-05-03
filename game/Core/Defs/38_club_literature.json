@@ -1,0 +1,26 @@
+{
+  "defName": "Club_Literature",
+  "components": {
+    "Description": {
+      "name": "Literature Club",
+      "definiteName": "the Literature Club",
+      "indefiniteName": "a Literature Club",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "Zone_Library"
+    },
+    "Club": {
+      "clubID": "Club_Literature",
+      "advisorID": "Staff_Mori",
+      "meetingLocationID": "Zone_Library",
+      "focusTag": "literature_club"
+    },
+    "Tags": {
+      "values": [
+        "club",
+        "literature_club"
+      ]
+    }
+  }
+}

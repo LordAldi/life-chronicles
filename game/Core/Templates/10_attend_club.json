@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.attend_club",
+  "displayName": "Attend Club",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} attends {target.definiteName}."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} shows up for a meeting of {target.definiteName}."
+    }
+  ]
+}

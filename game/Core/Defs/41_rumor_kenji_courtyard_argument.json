@@ -1,0 +1,24 @@
+{
+  "defName": "Rumor_Kenji_Courtyard_Argument",
+  "components": {
+    "Description": {
+      "name": "Kenji courtyard argument rumor",
+      "definiteName": "the Kenji courtyard argument rumor",
+      "indefiniteName": "a rumor about Kenji arguing near the courtyard",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Rumor": {
+      "summary": "Someone saw Kenji arguing near the courtyard after class.",
+      "subjectID": "Actor_Kenji",
+      "locationID": "Zone_Courtyard",
+      "heat": 0,
+      "credibility": 60
+    },
+    "Tags": {
+      "values": [
+        "rumor",
+        "kenji_courtyard_argument"
+      ]
+    }
+  }
+}

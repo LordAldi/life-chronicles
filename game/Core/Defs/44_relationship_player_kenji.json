@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Player_Actor_Kenji",
+  "components": {
+    "Description": {
+      "name": "Player -> Kenji relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Player",
+      "targetID": "Actor_Kenji",
+      "trust": 22,
+      "familiarity": 12,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 18,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "classmate",
+        "sports_club"
+      ]
+    }
+  }
+}

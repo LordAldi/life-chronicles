@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Mina_Actor_Player",
+  "components": {
+    "Description": {
+      "name": "Mina -> Player relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Mina",
+      "targetID": "Actor_Player",
+      "trust": 24,
+      "familiarity": 18,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 14,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "classmate",
+        "literature_club"
+      ]
+    }
+  }
+}

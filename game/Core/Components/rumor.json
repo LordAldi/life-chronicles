@@ -1,0 +1,8 @@
+{
+  "componentName": "Rumor",
+  "storage": "opaque",
+  "indexedFields": [
+    "subjectID",
+    "locationID"
+  ]
+}

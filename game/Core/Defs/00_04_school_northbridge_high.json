@@ -1,0 +1,20 @@
+{
+  "defName": "School_NorthbridgeHigh",
+  "components": {
+    "Description": {
+      "name": "Northbridge High",
+      "definiteName": "Northbridge High",
+      "indefiniteName": "Northbridge High",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "LocalArea_NorthbridgeCampus"
+    },
+    "Tags": {
+      "values": [
+        "school",
+        "campus"
+      ]
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "reactionID": "core.reaction.academic_respect",
+  "displayName": "Academic Respect",
+  "trigger": {
+    "eventTypes": ["core.event.studied"],
+    "allTags": ["academic"]
+  },
+  "timing": "nextRoundStart",
+  "observerQuery": {
+    "scope": "sameLocation",
+    "allTags": ["student"],
+    "excludeSource": true
+  },
+  "relationshipRequirements": [],
+  "effects": [
+    {
+      "type": "modifyRelationshipField",
+      "source": "observer",
+      "target": "source",
+      "field": "respect",
+      "delta": 1,
+      "createIfMissing": true
+    }
+  ]
+}

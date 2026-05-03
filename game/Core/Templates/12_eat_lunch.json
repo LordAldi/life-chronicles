@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.eat_lunch",
+  "displayName": "Eat Lunch",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} takes lunch at {target.definiteName}."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} finds a moment to eat at {target.definiteName}."
+    }
+  ]
+}

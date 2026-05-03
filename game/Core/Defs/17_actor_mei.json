@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Mei",
+  "components": {
+    "Description": {
+      "name": "Mei",
+      "definiteName": "Mei",
+      "indefiniteName": "Mei",
+      "pronouns": "she/her/her/hers/herself"
+    },
+    "Location": {
+      "parentID": "Zone_Library"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "literature_club",
+      "traits": [
+        "imaginative",
+        "shy"
+      ]
+    },
+    "StudentState": {
+      "stress": 38,
+      "energy": 44
+    },
+    "Academics": {
+      "math": 49,
+      "science": 54,
+      "literature": 82,
+      "history": 60,
+      "physicalEducation": 38
+    },
+    "ExamPressure": {
+      "mathExamFear": 41
+    },
+    "SocialProfile": {
+      "confidence": 44,
+      "popularity": 40,
+      "discipline": 60,
+      "kindness": 76
+    },
+    "Reputation": {
+      "school": 50
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "literature_club"
+      ]
+    }
+  }
+}

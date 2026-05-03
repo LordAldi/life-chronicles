@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Nao",
+  "components": {
+    "Description": {
+      "name": "Nao",
+      "definiteName": "Nao",
+      "indefiniteName": "Nao",
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "Location": {
+      "parentID": "Zone_ClassroomWing"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "study_group",
+      "traits": [
+        "methodical",
+        "patient"
+      ]
+    },
+    "StudentState": {
+      "stress": 24,
+      "energy": 56
+    },
+    "Academics": {
+      "math": 64,
+      "science": 72,
+      "literature": 56,
+      "history": 68,
+      "physicalEducation": 45
+    },
+    "ExamPressure": {
+      "mathExamFear": 26
+    },
+    "SocialProfile": {
+      "confidence": 46,
+      "popularity": 45,
+      "discipline": 70,
+      "kindness": 62
+    },
+    "Reputation": {
+      "school": 57
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "study_group"
+      ]
+    }
+  }
+}

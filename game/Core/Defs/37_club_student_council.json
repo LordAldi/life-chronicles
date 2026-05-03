@@ -1,0 +1,26 @@
+{
+  "defName": "Club_StudentCouncil",
+  "components": {
+    "Description": {
+      "name": "Student Council",
+      "definiteName": "the Student Council",
+      "indefiniteName": "a Student Council",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "Zone_ClassroomWing"
+    },
+    "Club": {
+      "clubID": "Club_StudentCouncil",
+      "advisorID": "Staff_Tanaka",
+      "meetingLocationID": "Zone_ClassroomWing",
+      "focusTag": "student_council"
+    },
+    "Tags": {
+      "values": [
+        "club",
+        "student_council"
+      ]
+    }
+  }
+}

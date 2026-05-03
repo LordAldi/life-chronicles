@@ -1,0 +1,7 @@
+{
+  "eventType": "core.event.socialized",
+  "displayName": "Socialized",
+  "defaultTags": [
+    "social"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "componentName": "Connections",
+  "storage": "core",
+  "indexedFields": [
+    "exits"
+  ]
+}

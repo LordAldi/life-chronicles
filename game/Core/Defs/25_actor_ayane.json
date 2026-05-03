@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Ayane",
+  "components": {
+    "Description": {
+      "name": "Ayane",
+      "definiteName": "Ayane",
+      "indefiniteName": "Ayane",
+      "pronouns": "she/her/her/hers/herself"
+    },
+    "Location": {
+      "parentID": "Zone_ClassroomWing"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "student_council",
+      "traits": [
+        "ambitious",
+        "polished"
+      ]
+    },
+    "StudentState": {
+      "stress": 32,
+      "energy": 53
+    },
+    "Academics": {
+      "math": 66,
+      "science": 61,
+      "literature": 64,
+      "history": 70,
+      "physicalEducation": 52
+    },
+    "ExamPressure": {
+      "mathExamFear": 24
+    },
+    "SocialProfile": {
+      "confidence": 72,
+      "popularity": 76,
+      "discipline": 82,
+      "kindness": 58
+    },
+    "Reputation": {
+      "school": 79
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "student_council"
+      ]
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "id": "core.travel_rules",
+  "displayName": "travel rules",
+  "graph": {
+    "sameNodeWeeklyActions": 0,
+    "defaultEdgeWeeklyActions": 1,
+    "maxPathEdges": 8
+  },
+  "hierarchyRules": [
+    {
+      "sameLevel": 3,
+      "weeklyActions": 0
+    },
+    {
+      "differentLevel": 2,
+      "weeklyActions": 1
+    },
+    {
+      "differentLevel": 1,
+      "weeklyActions": 2
+    },
+    {
+      "differentLevel": 0,
+      "weeklyActions": 4
+    }
+  ],
+  "policies": {
+    "allow_travel_cost": {
+      "mode": "allowTravelCost"
+    },
+    "local_only": {
+      "mode": "localOnly"
+    },
+    "no_travel_required": {
+      "mode": "noTravelRequired"
+    }
+  }
+}

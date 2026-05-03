@@ -1,0 +1,89 @@
+{
+  "actionID": "core.sports.practice",
+  "displayName": "Practice Sport",
+  "category": "Activity",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "anyTags": [
+      "sports_field",
+      "sports_club"
+    ]
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "StudentState"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 27,
+    "repeatPenalty": 12,
+    "targetTagScores": {
+      "sports_field": 18,
+      "sports_club": 12
+    },
+    "actorFieldScores": [
+      {
+        "component": "Academics",
+        "field": "physicalEducation",
+        "max": 55,
+        "score": 10
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "Academics",
+      "field": "physicalEducation",
+      "delta": 4
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "energy",
+      "delta": -8
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "stress",
+      "delta": -2
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "SocialProfile",
+      "field": "confidence",
+      "delta": 2
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.sport_practiced",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "sport"
+      ],
+      "payload": {
+        "practice": true
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.practice_sport",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

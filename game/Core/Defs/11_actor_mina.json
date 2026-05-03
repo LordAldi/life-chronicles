@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Mina",
+  "components": {
+    "Description": {
+      "name": "Mina",
+      "definiteName": "Mina",
+      "indefiniteName": "Mina",
+      "pronouns": "she/her/her/hers/herself"
+    },
+    "Location": {
+      "parentID": "Zone_Library"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "literature_club",
+      "traits": [
+        "warm",
+        "bookish"
+      ]
+    },
+    "StudentState": {
+      "stress": 28,
+      "energy": 52
+    },
+    "Academics": {
+      "math": 42,
+      "science": 50,
+      "literature": 78,
+      "history": 56,
+      "physicalEducation": 35
+    },
+    "ExamPressure": {
+      "mathExamFear": 48
+    },
+    "SocialProfile": {
+      "confidence": 56,
+      "popularity": 52,
+      "discipline": 62,
+      "kindness": 72
+    },
+    "Reputation": {
+      "school": 57
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "literature_club"
+      ]
+    }
+  }
+}

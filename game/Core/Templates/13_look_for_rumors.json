@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.look_for_rumors",
+  "displayName": "Look For Rumors",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} listens for rumors around {target.definiteName}."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} pieces together hallway talk near {target.definiteName}."
+    }
+  ]
+}

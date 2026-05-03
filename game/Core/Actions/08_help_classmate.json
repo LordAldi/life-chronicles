@@ -1,0 +1,100 @@
+{
+  "actionID": "core.social.help_classmate",
+  "displayName": "Help Classmate",
+  "category": "Social",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "allComponents": [
+      "Description",
+      "Location",
+      "Academics"
+    ],
+    "allTags": [
+      "student"
+    ],
+    "allowSelf": false
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Academics"
+    },
+    {
+      "type": "targetHasComponent",
+      "component": "Academics"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 28,
+    "repeatPenalty": 20,
+    "targetTagScores": {
+      "student": 8
+    },
+    "actorFieldScores": [
+      {
+        "component": "SocialProfile",
+        "field": "kindness",
+        "min": 60,
+        "score": 12
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "target",
+      "component": "Academics",
+      "field": "math",
+      "delta": 3
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "stress",
+      "delta": 2
+    },
+    {
+      "type": "modifyRelationshipField",
+      "source": "actor",
+      "target": "target",
+      "field": "trust",
+      "delta": 2,
+      "createIfMissing": true
+    },
+    {
+      "type": "modifyRelationshipField",
+      "source": "actor",
+      "target": "target",
+      "field": "respect",
+      "delta": 2,
+      "createIfMissing": true
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.helped_study",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "academic",
+        "social"
+      ],
+      "payload": {
+        "help": "study"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.help_classmate",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

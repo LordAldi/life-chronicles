@@ -1,0 +1,26 @@
+{
+  "defName": "Relationship_Actor_Riku_Actor_Player",
+  "components": {
+    "Description": {
+      "name": "Riku -> Player relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Riku",
+      "targetID": "Actor_Player",
+      "trust": 28,
+      "familiarity": 16,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 30,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "classmate",
+        "study_group"
+      ]
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "knowledgeID": "core.knowledge.kenji_courtyard_argument",
+  "displayName": "Kenji courtyard argument",
+  "component": "Knowledge",
+  "field": "kenjiCourtyardArgument",
+  "minimum": 1,
+  "relatedRumor": "Rumor_Kenji_Courtyard_Argument",
+  "redactions": [
+    {
+      "entity": "Rumor_Kenji_Courtyard_Argument",
+      "component": "Rumor"
+    },
+    {
+      "entity": "Relationship_Actor_Player_Actor_Kenji",
+      "component": "Relationship",
+      "field": "gossip"
+    },
+    {
+      "action": "core.rumor.share_rumor"
+    },
+    {
+      "action": "core.rumor.ignore_kenji_argument"
+    },
+    {
+      "action": "core.rumor.confront_kenji_argument"
+    }
+  ]
+}

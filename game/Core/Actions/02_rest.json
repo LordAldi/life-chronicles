@@ -1,0 +1,74 @@
+{
+  "actionID": "core.self.rest",
+  "displayName": "Rest",
+  "category": "Personal",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "target": "self"
+  },
+  "travelPolicy": "no_travel_required",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "StudentState"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 20,
+    "repeatPenalty": 15,
+    "actorFieldScores": [
+      {
+        "component": "StudentState",
+        "field": "stress",
+        "min": 30,
+        "score": 20
+      },
+      {
+        "component": "StudentState",
+        "field": "energy",
+        "max": 30,
+        "score": 20
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "stress",
+      "delta": -10
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "energy",
+      "delta": 10
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.rested",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "recovery"
+      ],
+      "payload": {
+        "recovery": true
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.rest",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

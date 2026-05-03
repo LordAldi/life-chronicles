@@ -1,0 +1,14 @@
+{
+  "knowledgeID": "core.knowledge.aki_library_study_group",
+  "displayName": "Aki library study group",
+  "component": "Knowledge",
+  "field": "akiLibraryStudyGroup",
+  "minimum": 1,
+  "relatedRumor": "Rumor_Aki_Library_StudyGroup",
+  "redactions": [
+    {
+      "entity": "Rumor_Aki_Library_StudyGroup",
+      "component": "Rumor"
+    }
+  ]
+}

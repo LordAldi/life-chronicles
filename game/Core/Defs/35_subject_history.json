@@ -1,0 +1,17 @@
+{
+  "defName": "Subject_History",
+  "components": {
+    "Description": {
+      "name": "History",
+      "definiteName": "History",
+      "indefiniteName": "History",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Tags": {
+      "values": [
+        "subject",
+        "history"
+      ]
+    }
+  }
+}

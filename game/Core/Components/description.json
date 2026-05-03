@@ -1,0 +1,7 @@
+{
+  "componentName": "Description",
+  "storage": "core",
+  "indexedFields": [
+    "name"
+  ]
+}

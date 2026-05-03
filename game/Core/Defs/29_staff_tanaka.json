@@ -1,0 +1,27 @@
+{
+  "defName": "Staff_Tanaka",
+  "components": {
+    "Description": {
+      "name": "Ms. Tanaka",
+      "definiteName": "Ms. Tanaka",
+      "indefiniteName": "Ms. Tanaka",
+      "pronouns": "she/her/her/hers/herself"
+    },
+    "Location": {
+      "parentID": "Zone_Homeroom1A"
+    },
+    "StaffProfile": {
+      "role": "homeroom teacher",
+      "subject": "homeroom",
+      "discipline": 72,
+      "approachability": 65
+    },
+    "Tags": {
+      "values": [
+        "staff",
+        "teacher",
+        "homeroom_teacher"
+      ]
+    }
+  }
+}

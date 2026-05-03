@@ -1,0 +1,13 @@
+{
+  "id": "core.weekly_action_economy",
+  "displayName": "weekly action economy",
+  "tickLength": {
+    "unit": "week",
+    "amount": 1
+  },
+  "baseActionBudget": {
+    "defaultWeeklyActions": 5,
+    "minActions": 0,
+    "maxActions": 10
+  }
+}

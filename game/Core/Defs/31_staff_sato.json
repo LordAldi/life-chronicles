@@ -1,0 +1,27 @@
+{
+  "defName": "Staff_Sato",
+  "components": {
+    "Description": {
+      "name": "Coach Sato",
+      "definiteName": "Coach Sato",
+      "indefiniteName": "Coach Sato",
+      "pronouns": "he/him/his/his/himself"
+    },
+    "Location": {
+      "parentID": "Zone_SportsField"
+    },
+    "StaffProfile": {
+      "role": "coach",
+      "subject": "physicalEducation",
+      "discipline": 76,
+      "approachability": 58
+    },
+    "Tags": {
+      "values": [
+        "staff",
+        "teacher",
+        "coach"
+      ]
+    }
+  }
+}

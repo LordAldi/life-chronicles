@@ -1,0 +1,7 @@
+{
+  "componentName": "TravelScope",
+  "storage": "core",
+  "indexedFields": [
+    "level"
+  ]
+}

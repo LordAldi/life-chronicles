@@ -1,0 +1,7 @@
+{
+  "componentName": "Tags",
+  "storage": "core",
+  "indexedFields": [
+    "values"
+  ]
+}

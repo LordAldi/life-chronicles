@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Kaito",
+  "components": {
+    "Description": {
+      "name": "Kaito",
+      "definiteName": "Kaito",
+      "indefiniteName": "Kaito",
+      "pronouns": "he/him/his/his/himself"
+    },
+    "Location": {
+      "parentID": "Zone_SportsField"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "sports_club",
+      "traits": [
+        "energetic",
+        "bold"
+      ]
+    },
+    "StudentState": {
+      "stress": 18,
+      "energy": 66
+    },
+    "Academics": {
+      "math": 40,
+      "science": 42,
+      "literature": 35,
+      "history": 44,
+      "physicalEducation": 78
+    },
+    "ExamPressure": {
+      "mathExamFear": 50
+    },
+    "SocialProfile": {
+      "confidence": 68,
+      "popularity": 70,
+      "discipline": 45,
+      "kindness": 50
+    },
+    "Reputation": {
+      "school": 57
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "sports_club"
+      ]
+    }
+  }
+}

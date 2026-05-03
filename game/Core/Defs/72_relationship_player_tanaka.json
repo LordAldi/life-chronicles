@@ -1,0 +1,25 @@
+{
+  "defName": "Relationship_Actor_Player_Staff_Tanaka",
+  "components": {
+    "Description": {
+      "name": "Player -> Tanaka relationship",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Relationship": {
+      "sourceID": "Actor_Player",
+      "targetID": "Staff_Tanaka",
+      "trust": 30,
+      "familiarity": 20,
+      "affection": 0,
+      "rivalry": 0,
+      "respect": 36,
+      "gossip": 0
+    },
+    "Tags": {
+      "values": [
+        "relationship",
+        "teacher"
+      ]
+    }
+  }
+}

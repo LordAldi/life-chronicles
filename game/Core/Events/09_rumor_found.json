@@ -1,0 +1,7 @@
+{
+  "eventType": "core.event.rumor_found",
+  "displayName": "Rumor Found",
+  "defaultTags": [
+    "rumor"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "knowledgeID": "core.knowledge.sports_tryout_practice",
+  "displayName": "Sports tryout practice",
+  "component": "Knowledge",
+  "field": "sportsTryoutPractice",
+  "minimum": 1,
+  "relatedRumor": "Rumor_Coach_Sports_Tryouts",
+  "redactions": [
+    {
+      "entity": "Rumor_Coach_Sports_Tryouts",
+      "component": "Rumor"
+    }
+  ]
+}

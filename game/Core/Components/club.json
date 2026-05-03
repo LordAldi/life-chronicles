@@ -1,0 +1,8 @@
+{
+  "componentName": "Club",
+  "storage": "opaque",
+  "indexedFields": [
+    "clubID",
+    "meetingLocationID"
+  ]
+}

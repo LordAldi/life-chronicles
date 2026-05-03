@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Yuna",
+  "components": {
+    "Description": {
+      "name": "Yuna",
+      "definiteName": "Yuna",
+      "indefiniteName": "Yuna",
+      "pronouns": "she/her/her/hers/herself"
+    },
+    "Location": {
+      "parentID": "Zone_Cafeteria"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "student_council",
+      "traits": [
+        "friendly",
+        "practical"
+      ]
+    },
+    "StudentState": {
+      "stress": 22,
+      "energy": 58
+    },
+    "Academics": {
+      "math": 55,
+      "science": 57,
+      "literature": 60,
+      "history": 59,
+      "physicalEducation": 50
+    },
+    "ExamPressure": {
+      "mathExamFear": 35
+    },
+    "SocialProfile": {
+      "confidence": 70,
+      "popularity": 66,
+      "discipline": 64,
+      "kindness": 70
+    },
+    "Reputation": {
+      "school": 65
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "student_council"
+      ]
+    }
+  }
+}

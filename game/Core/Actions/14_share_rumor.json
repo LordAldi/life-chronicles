@@ -1,0 +1,101 @@
+{
+  "actionID": "core.rumor.share_rumor",
+  "displayName": "Share Rumor",
+  "category": "Rumor",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "allComponents": [
+      "Description",
+      "Location"
+    ],
+    "allTags": [
+      "student"
+    ],
+    "allowSelf": false
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Knowledge"
+    },
+    {
+      "type": "actorFieldAtLeast",
+      "component": "Knowledge",
+      "field": "kenjiCourtyardArgument",
+      "value": 1
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 12,
+    "repeatPenalty": 25,
+    "targetTagScores": {
+      "student": 10
+    },
+    "actorFieldScores": [
+      {
+        "component": "Knowledge",
+        "field": "kenjiCourtyardArgument",
+        "min": 1,
+        "score": 30
+      },
+      {
+        "component": "SocialProfile",
+        "field": "popularity",
+        "min": 60,
+        "score": 5
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyRelationshipField",
+      "source": "actor",
+      "target": "target",
+      "field": "gossip",
+      "delta": 2,
+      "createIfMissing": true
+    },
+    {
+      "type": "modifyRelationshipField",
+      "source": "actor",
+      "target": "target",
+      "field": "familiarity",
+      "delta": 1,
+      "createIfMissing": true
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "Rumor_Kenji_Courtyard_Argument",
+      "component": "Rumor",
+      "field": "heat",
+      "delta": 2
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.rumor_shared",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "rumor",
+        "social"
+      ],
+      "payload": {
+        "rumor": "Rumor_Kenji_Courtyard_Argument"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.share_rumor",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ],
+  "knowledgeGate": "core.knowledge.kenji_courtyard_argument"
+}

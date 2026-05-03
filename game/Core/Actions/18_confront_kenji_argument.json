@@ -1,0 +1,96 @@
+{
+  "actionID": "core.rumor.confront_kenji_argument",
+  "displayName": "Confront Kenji",
+  "category": "Rumor",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "allComponents": [
+      "Description",
+      "Location"
+    ],
+    "allTags": [
+      "student",
+      "kenji"
+    ],
+    "allowSelf": false
+  },
+  "travelPolicy": "allow_travel_cost",
+  "knowledgeGate": "core.knowledge.kenji_courtyard_argument",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Knowledge"
+    },
+    {
+      "type": "actorFieldAtLeast",
+      "component": "Knowledge",
+      "field": "kenjiCourtyardArgument",
+      "value": 1
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 4,
+    "repeatPenalty": 30,
+    "targetTagScores": {
+      "kenji": 35
+    },
+    "actorFieldScores": [
+      {
+        "component": "Knowledge",
+        "field": "kenjiCourtyardArgument",
+        "min": 1,
+        "score": 30
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyRelationshipField",
+      "source": "actor",
+      "target": "target",
+      "field": "trust",
+      "delta": -2,
+      "createIfMissing": true
+    },
+    {
+      "type": "modifyRelationshipField",
+      "source": "actor",
+      "target": "target",
+      "field": "gossip",
+      "delta": -1,
+      "createIfMissing": true
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "Rumor_Kenji_Courtyard_Argument",
+      "component": "Rumor",
+      "field": "heat",
+      "delta": 3
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.rumor_confronted",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "rumor",
+        "social"
+      ],
+      "payload": {
+        "rumor": "Rumor_Kenji_Courtyard_Argument"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.confront_kenji_argument",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

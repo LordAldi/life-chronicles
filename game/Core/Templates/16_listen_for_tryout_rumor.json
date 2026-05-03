@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.listen_for_tryout_rumor",
+  "displayName": "Listen For Tryout Rumor",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} listens near {target.definiteName} for tryout talk."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} hears sports-club chatter around {target.definiteName}."
+    }
+  ]
+}

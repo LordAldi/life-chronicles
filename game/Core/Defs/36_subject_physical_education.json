@@ -1,0 +1,17 @@
+{
+  "defName": "Subject_PhysicalEducation",
+  "components": {
+    "Description": {
+      "name": "Physical Education",
+      "definiteName": "Physical Education",
+      "indefiniteName": "Physical Education",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Tags": {
+      "values": [
+        "subject",
+        "physical_education"
+      ]
+    }
+  }
+}

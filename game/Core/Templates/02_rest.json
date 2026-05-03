@@ -1,0 +1,16 @@
+{
+  "templateID": "core.text.rest",
+  "displayName": "Rest",
+  "variants": [
+    {
+      "variantID": "v1",
+      "weight": 1,
+      "text": "{actor.name} takes time to recover."
+    },
+    {
+      "variantID": "v2",
+      "weight": 1,
+      "text": "{actor.name} keeps the week quiet and rests."
+    }
+  ]
+}

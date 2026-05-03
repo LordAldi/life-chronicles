@@ -1,0 +1,7 @@
+{
+  "effectType": "createOutputRequest",
+  "displayName": "Create Output Request",
+  "executor": "engine",
+  "schema": "Schemas/Effects/create_output_request.schema.json",
+  "description": "Creates a grammar output request to be rendered after plan resolution."
+}

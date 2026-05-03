@@ -1,0 +1,17 @@
+{
+  "defName": "Subject_Math",
+  "components": {
+    "Description": {
+      "name": "Math",
+      "definiteName": "Math",
+      "indefiniteName": "Math",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Tags": {
+      "values": [
+        "subject",
+        "math"
+      ]
+    }
+  }
+}

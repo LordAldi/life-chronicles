@@ -1,0 +1,72 @@
+{
+  "actionID": "core.academics.study_science",
+  "displayName": "Study Science",
+  "category": "Academic",
+  "cost": {
+    "weeklyActions": 1
+  },
+  "validTargetQuery": {
+    "target": "Subject_Science"
+  },
+  "travelPolicy": "allow_travel_cost",
+  "requirements": [
+    {
+      "type": "actorHasComponent",
+      "component": "Academics"
+    }
+  ],
+  "aiScoring": {
+    "baseScore": 32,
+    "repeatPenalty": 15,
+    "targetDefNameScores": {
+      "Subject_Science": 20
+    },
+    "actorFieldScores": [
+      {
+        "component": "Academics",
+        "field": "science",
+        "max": 55,
+        "score": 10
+      }
+    ]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "Academics",
+      "field": "science",
+      "delta": 5
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
+      "component": "StudentState",
+      "field": "stress",
+      "delta": 3
+    },
+    {
+      "type": "emitEvent",
+      "eventType": "core.event.studied",
+      "source": "actor",
+      "target": "target",
+      "location": "actor",
+      "tags": [
+        "academic",
+        "science"
+      ],
+      "payload": {
+        "subject": "science"
+      }
+    },
+    {
+      "type": "createOutputRequest",
+      "templateID": "core.text.study_science",
+      "bindings": {
+        "actor": "actor",
+        "target": "target"
+      },
+      "audience": "player"
+    }
+  ]
+}

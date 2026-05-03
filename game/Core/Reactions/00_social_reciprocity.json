@@ -1,0 +1,27 @@
+{
+  "reactionID": "core.reaction.social_reciprocity",
+  "displayName": "Social Reciprocity",
+  "trigger": {
+    "eventTypes": ["core.event.socialized"],
+    "actionIDs": ["core.social.hang_out"],
+    "allTags": ["social"],
+    "anyTags": ["relationship"]
+  },
+  "timing": "sameRoundPost",
+  "observerQuery": {
+    "scope": "participants",
+    "allTags": ["student"],
+    "excludeSource": true
+  },
+  "relationshipRequirements": [],
+  "effects": [
+    {
+      "type": "modifyRelationshipField",
+      "source": "observer",
+      "target": "source",
+      "field": "familiarity",
+      "delta": 3,
+      "createIfMissing": true
+    }
+  ]
+}

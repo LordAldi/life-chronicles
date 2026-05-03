@@ -1,0 +1,24 @@
+{
+  "defName": "LocalArea_NorthbridgeCampus",
+  "components": {
+    "Description": {
+      "name": "Northbridge Campus Area",
+      "definiteName": "the Northbridge campus area",
+      "indefiniteName": "a campus area",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "City_Northbridge"
+    },
+    "TravelScope": {
+      "level": 3,
+      "scopeType": "local_area"
+    },
+    "Tags": {
+      "values": [
+        "local_area",
+        "campus_area"
+      ]
+    }
+  }
+}

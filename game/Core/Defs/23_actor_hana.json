@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Hana",
+  "components": {
+    "Description": {
+      "name": "Hana",
+      "definiteName": "Hana",
+      "indefiniteName": "Hana",
+      "pronouns": "she/her/her/hers/herself"
+    },
+    "Location": {
+      "parentID": "Zone_Library"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "literature_club",
+      "traits": [
+        "thoughtful",
+        "precise"
+      ]
+    },
+    "StudentState": {
+      "stress": 27,
+      "energy": 57
+    },
+    "Academics": {
+      "math": 60,
+      "science": 62,
+      "literature": 79,
+      "history": 73,
+      "physicalEducation": 41
+    },
+    "ExamPressure": {
+      "mathExamFear": 30
+    },
+    "SocialProfile": {
+      "confidence": 54,
+      "popularity": 52,
+      "discipline": 74,
+      "kindness": 68
+    },
+    "Reputation": {
+      "school": 63
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "literature_club"
+      ]
+    }
+  }
+}

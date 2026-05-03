@@ -1,0 +1,58 @@
+{
+  "defName": "Actor_Hiro",
+  "components": {
+    "Description": {
+      "name": "Hiro",
+      "definiteName": "Hiro",
+      "indefiniteName": "Hiro",
+      "pronouns": "he/him/his/his/himself"
+    },
+    "Location": {
+      "parentID": "Zone_SportsField"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": "sports_club",
+      "traits": [
+        "quiet",
+        "focused"
+      ]
+    },
+    "StudentState": {
+      "stress": 30,
+      "energy": 55
+    },
+    "Academics": {
+      "math": 58,
+      "science": 53,
+      "literature": 45,
+      "history": 51,
+      "physicalEducation": 72
+    },
+    "ExamPressure": {
+      "mathExamFear": 32
+    },
+    "SocialProfile": {
+      "confidence": 48,
+      "popularity": 42,
+      "discipline": 66,
+      "kindness": 55
+    },
+    "Reputation": {
+      "school": 54
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": [
+        "student",
+        "classmate",
+        "sports_club"
+      ]
+    }
+  }
+}

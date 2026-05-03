@@ -1,0 +1,37 @@
+{
+  "defName": "Zone_Library",
+  "components": {
+    "Description": {
+      "name": "Library",
+      "definiteName": "the library",
+      "indefiniteName": "a library",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Location": {
+      "parentID": "School_NorthbridgeHigh"
+    },
+    "TravelNode": {
+      "nodeType": "room"
+    },
+    "Connections": {
+      "exits": {
+        "Classroom Wing": {
+          "target": "Zone_ClassroomWing"
+        },
+        "Courtyard": {
+          "target": "Zone_Courtyard"
+        },
+        "Homeroom": {
+          "target": "Zone_Homeroom1A"
+        }
+      }
+    },
+    "Tags": {
+      "values": [
+        "location",
+        "study_location",
+        "library"
+      ]
+    }
+  }
+}
