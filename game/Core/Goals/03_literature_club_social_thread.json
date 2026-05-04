@@ -1,0 +1,72 @@
+{
+  "goalID": "core.goal.literature_club_social_thread",
+  "displayName": "Find A Club Rhythm",
+  "kind": "social",
+  "summary": "Club time is a low-pressure way to make school feel less anonymous.",
+  "priority": 62,
+  "tags": [
+    "club",
+    "social"
+  ],
+  "relatedEntities": [
+    "Club_Literature",
+    "Zone_Library",
+    "Actor_Sara",
+    "Actor_Ayane"
+  ],
+  "suggestedActions": [
+    "core.club.attend",
+    "core.social.hang_out"
+  ],
+  "recommendedActions": [
+    {
+      "actionID": "core.club.attend",
+      "targetDefName": "Club_Literature",
+      "reason": "Showing up gives the club a concrete reason to remember you.",
+      "priority": 100
+    },
+    {
+      "actionID": "core.social.hang_out",
+      "targetDefName": "Actor_Sara",
+      "reason": "Sara can turn club time into an actual social foothold.",
+      "priority": 70
+    }
+  ],
+  "deadline": {
+    "dueWeek": 3,
+    "warningWeeks": 1
+  },
+  "deadlineConsequence": {
+    "summary": "If you never settle into the club rhythm, the literature circle cools and the easy invitations fade.",
+    "timing": {
+      "mode": "delayed",
+      "delayWeeks": 1
+    },
+    "primaryEntity": "Club_Literature",
+    "effects": [
+      {
+        "type": "modifyRelationshipField",
+        "source": "actor",
+        "target": "target",
+        "field": "familiarity",
+        "delta": -2,
+        "createIfMissing": true
+      },
+      {
+        "type": "modifyComponentField",
+        "entity": "Actor_Player",
+        "component": "SocialProfile",
+        "field": "confidence",
+        "delta": -1
+      }
+    ]
+  },
+  "completionKnowledge": "core.knowledge.club_rhythm",
+  "presentation": {
+    "tone": "social",
+    "icon": "CL",
+    "shortLabel": "CL",
+    "categoryLabel": "Social",
+    "sortPriority": 62
+  }
+}

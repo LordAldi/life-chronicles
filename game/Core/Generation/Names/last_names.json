@@ -1,0 +1,16 @@
+{
+  "poolID": "core.names.last.northbridge",
+  "nameType": "last",
+  "entries": [
+    { "id": "core.name.last.sato", "value": "Sato", "tags": ["northbridge"], "weight": 6 },
+    { "id": "core.name.last.mori", "value": "Mori", "tags": ["northbridge"], "weight": 5 },
+    { "id": "core.name.last.tanaka", "value": "Tanaka", "tags": ["northbridge"], "weight": 5 },
+    { "id": "core.name.last.ito", "value": "Ito", "tags": ["northbridge"], "weight": 5 },
+    { "id": "core.name.last.kobayashi", "value": "Kobayashi", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.last.nakamura", "value": "Nakamura", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.last.yamada", "value": "Yamada", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.last.fujimoto", "value": "Fujimoto", "tags": ["northbridge"], "weight": 3 },
+    { "id": "core.name.last.hayashi", "value": "Hayashi", "tags": ["northbridge"], "weight": 3 },
+    { "id": "core.name.last.kitagawa", "value": "Kitagawa", "tags": ["northbridge"], "weight": 3 }
+  ]
+}

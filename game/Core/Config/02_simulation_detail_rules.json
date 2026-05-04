@@ -1,0 +1,41 @@
+{
+  "id": "core.simulation_detail_rules",
+  "displayName": "simulation detail rules",
+  "smallWorldFullPlanningNpcLimit": 100,
+  "activeNpcLimit": 64,
+  "focusNpcLimit": 16,
+  "relationshipFields": [
+    "trust",
+    "familiarity",
+    "respect",
+    "affection",
+    "rivalry",
+    "gossip"
+  ],
+  "playerRelationshipMinimum": 15,
+  "highRelationshipMinimum": 40,
+  "storyTags": [
+    "story_focus",
+    "rumor_subject",
+    "rumor_source"
+  ],
+  "scores": {
+    "forced": 1000,
+    "playerPickTarget": 900,
+    "minimumTier": 800,
+    "sameLocation": 80,
+    "playerRelationship": 50,
+    "highRelationship": 35,
+    "storyTag": 90,
+    "clubOverlap": 25,
+    "fallback": 1
+  },
+  "selectors": [
+    { "type": "sameLocation" },
+    { "type": "playerRelationship" },
+    { "type": "highRelationship" },
+    { "type": "storyTag" },
+    { "type": "clubOverlap" },
+    { "type": "fallback" }
+  ]
+}

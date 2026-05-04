@@ -47,6 +47,11 @@
       "akiLibraryStudyGroup": 0,
       "sportsTryoutPractice": 0
     },
+    "SimulationDetail": {
+      "minimumTier": 2,
+      "storyFocus": true,
+      "note": "Aki is an authored friend and early story anchor."
+    },
     "Tags": {
       "values": [
         "student",
@@ -54,5 +59,11 @@
         "study_group"
       ]
     }
+  },
+  "presentation": {
+    "tone": "social",
+    "icon": "AK",
+    "shortLabel": "AK",
+    "pageSubtitle": "Study Ally"
   }
 }

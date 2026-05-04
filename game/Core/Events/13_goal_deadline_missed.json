@@ -1,0 +1,10 @@
+{
+  "eventType": "core.event.goal_deadline_missed",
+  "displayName": "Goal Deadline Missed",
+  "description": "A player-facing goal reached its deadline before completion.",
+  "defaultTags": [
+    "goal",
+    "deadline",
+    "missed"
+  ]
+}

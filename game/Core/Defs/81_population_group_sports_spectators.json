@@ -1,0 +1,26 @@
+{
+  "defName": "PopulationGroup_SportsSpectators",
+  "components": {
+    "Description": {
+      "name": "Sports Spectators",
+      "definiteName": "the sports spectators",
+      "indefiniteName": "sports spectators",
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "Location": {
+      "parentID": "Zone_SportsField"
+    },
+    "PopulationGroup": {
+      "groupType": "place_regulars",
+      "count": 55,
+      "mood": 56,
+      "gossip": 16,
+      "participation": 50,
+      "projectProgress": 6,
+      "unrest": 5
+    },
+    "Tags": {
+      "values": ["population_group", "school_background", "sports"]
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "recipeID": "core.gen.student",
+  "kind": "actor",
+  "tags": ["student", "classmate", "generated"],
+  "count": { "fillBudget": "students" },
+  "placement": { "parentDefName": "Zone_Homeroom1A" },
+  "defNameTemplate": "Actor_GeneratedStudent_{index}",
+  "components": {
+    "Description": {
+      "name": { "generate": "fullName", "firstTags": ["northbridge"], "lastTags": ["northbridge"] },
+      "definiteName": { "generate": "fullName", "firstTags": ["northbridge"], "lastTags": ["northbridge"] },
+      "indefiniteName": { "generate": "fullName", "firstTags": ["northbridge"], "lastTags": ["northbridge"] },
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "StudentProfile": {
+      "gradeYear": 1,
+      "homeroom": "1-A",
+      "clubID": { "generate": "pickOne", "values": ["study_group", "literature_club", "sports_club", "student_council"] },
+      "traits": [
+        { "generate": "pickOne", "values": ["careful", "curious", "steady", "lively", "quiet", "observant"] }
+      ]
+    },
+    "StudentState": {
+      "stress": { "generate": "intRange", "min": 15, "max": 65 },
+      "energy": { "generate": "intRange", "min": 35, "max": 90 }
+    },
+    "Academics": {
+      "math": { "generate": "intRange", "min": 30, "max": 75 },
+      "science": { "generate": "intRange", "min": 30, "max": 75 },
+      "literature": { "generate": "intRange", "min": 30, "max": 75 },
+      "history": { "generate": "intRange", "min": 30, "max": 75 },
+      "physicalEducation": { "generate": "intRange", "min": 30, "max": 75 }
+    },
+    "SocialProfile": {
+      "confidence": { "generate": "intRange", "min": 25, "max": 75 },
+      "popularity": { "generate": "intRange", "min": 20, "max": 70 },
+      "discipline": { "generate": "intRange", "min": 25, "max": 80 },
+      "kindness": { "generate": "intRange", "min": 30, "max": 85 }
+    },
+    "Reputation": {
+      "school": { "generate": "intRange", "min": 25, "max": 65 }
+    },
+    "Knowledge": {
+      "kenjiCourtyardArgument": 0,
+      "akiLibraryStudyGroup": 0,
+      "sportsTryoutPractice": 0
+    },
+    "Tags": {
+      "values": ["student", "classmate"]
+    }
+  }
+}

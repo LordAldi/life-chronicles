@@ -84,5 +84,56 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "sameLocation",
+        "anyTags": [
+          "teacher",
+          "staff"
+        ],
+        "allComponents": [
+          "Description",
+          "Location",
+          "StaffProfile"
+        ],
+        "maxCandidates": 6
+      },
+      {
+        "source": "nearbyTravel",
+        "anyTags": [
+          "teacher",
+          "staff"
+        ],
+        "allComponents": [
+          "Description",
+          "Location",
+          "StaffProfile"
+        ],
+        "maxWeeklyTravelActions": 1,
+        "maxCandidates": 8
+      },
+      {
+        "source": "byTags",
+        "anyTags": [
+          "teacher",
+          "staff"
+        ],
+        "allComponents": [
+          "Description",
+          "Location",
+          "StaffProfile"
+        ],
+        "maxCandidates": 12
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "mind",
+    "icon": "MI",
+    "shortLabel": "MI",
+    "categoryLabel": "Mind",
+    "sortPriority": 80
+  }
 }

@@ -70,5 +70,29 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "fixedDefNames",
+        "fixedDefNames": [
+          "Zone_Cafeteria"
+        ]
+      },
+      {
+        "source": "byTags",
+        "allTags": [
+          "cafeteria"
+        ],
+        "maxCandidates": 4
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "body",
+    "icon": "BO",
+    "shortLabel": "BO",
+    "categoryLabel": "Body",
+    "sortPriority": 60
+  }
 }

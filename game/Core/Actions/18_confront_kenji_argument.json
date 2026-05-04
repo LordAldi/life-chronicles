@@ -92,5 +92,22 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "fixedDefNames",
+        "fixedDefNames": [
+          "Actor_Kenji"
+        ]
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "rumor",
+    "icon": "RU",
+    "shortLabel": "RU",
+    "categoryLabel": "Rumor",
+    "sortPriority": 90
+  }
 }

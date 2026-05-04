@@ -74,5 +74,61 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "relationshipTargets",
+        "allTags": [
+          "student"
+        ],
+        "allComponents": [
+          "Description",
+          "Location"
+        ],
+        "maxCandidates": 12
+      },
+      {
+        "source": "sameLocation",
+        "allTags": [
+          "student"
+        ],
+        "allComponents": [
+          "Description",
+          "Location"
+        ],
+        "maxCandidates": 12
+      },
+      {
+        "source": "nearbyTravel",
+        "allTags": [
+          "student"
+        ],
+        "allComponents": [
+          "Description",
+          "Location"
+        ],
+        "maxWeeklyTravelActions": 1,
+        "maxCandidates": 16
+      },
+      {
+        "source": "byTags",
+        "allTags": [
+          "student"
+        ],
+        "allComponents": [
+          "Description",
+          "Location"
+        ],
+        "maxCandidates": 20
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "social",
+    "icon": "SO",
+    "shortLabel": "SO",
+    "categoryLabel": "Social",
+    "sortPriority": 70
+  }
 }

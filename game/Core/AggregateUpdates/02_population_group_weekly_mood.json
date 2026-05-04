@@ -1,0 +1,49 @@
+{
+  "ruleID": "core.aggregate.population_group_weekly_mood",
+  "displayName": "Population Group Weekly Mood",
+  "timing": "weeklyEnd",
+  "targetQuery": {
+    "populationGroups": true,
+    "allComponents": ["PopulationGroup"]
+  },
+  "conditions": [
+    {
+      "type": "groupCountAtLeast",
+      "minCount": 1
+    }
+  ],
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "target",
+      "component": "PopulationGroup",
+      "field": "mood",
+      "delta": 1,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "target",
+      "component": "PopulationGroup",
+      "field": "participation",
+      "delta": 1,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "type": "emitAggregateEvent",
+      "eventType": "core.event.aggregate_background_shift",
+      "source": "target",
+      "target": "target",
+      "location": "target",
+      "tags": ["weekly_end"],
+      "payload": {
+        "field": "mood"
+      }
+    }
+  ],
+  "output": {
+    "message": "{target.name} settled into a slightly better mood."
+  }
+}

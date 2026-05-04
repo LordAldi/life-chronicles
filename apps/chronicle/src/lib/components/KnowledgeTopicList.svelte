@@ -2,13 +2,14 @@
   import type { KnowledgePanelView } from "../api";
 
   export let panel: KnowledgePanelView | null = null;
+  export let onOpenEntity: (defName: string) => void = () => {};
 </script>
 
 <section class="knowledge-panel">
   <div class="panel-header">
     <h2>Knowledge</h2>
     {#if panel}
-      <span>{panel.knownCount} known · {panel.unknownCount} unknown</span>
+      <span>{panel.knownCount} known / {panel.unknownCount} unknown</span>
     {/if}
   </div>
 
@@ -23,7 +24,13 @@
           <span>
             <strong>{topic.displayName}</strong>
             {#if topic.isKnown && topic.relatedRumor}
-              <small>{topic.relatedRumor.displayName}</small>
+              <button
+                class="entity-link subtle"
+                type="button"
+                onclick={() => topic.relatedRumor && onOpenEntity(topic.relatedRumor.defName)}
+              >
+                {topic.relatedRumor.displayName}
+              </button>
             {/if}
           </span>
           <em>{topic.isKnown ? "Known" : "Unknown"}</em>

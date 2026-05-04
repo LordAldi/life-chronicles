@@ -1,0 +1,45 @@
+{
+  "profileID": "core.world_profile.northbridge_generated_small",
+  "displayName": "Northbridge Generated Small",
+  "scale": 1,
+  "defaultNameTags": [
+    "northbridge"
+  ],
+  "requiredAnchors": [
+    "Actor_Player",
+    "Actor_Aki",
+    "Actor_Kenji",
+    "School_NorthbridgeHigh"
+  ],
+  "requiredRecipes": [
+    "core.gen.student",
+    "core.gen.staff",
+    "core.gen.public_place",
+    "core.gen.club",
+    "core.gen.rumor",
+    "core.gen.population_group",
+    "core.gen.relationship"
+  ],
+  "budgets": {
+    "students": 60,
+    "staff": 8,
+    "publicPlaces": 8,
+    "clubs": 6,
+    "rumors": 6,
+    "populationGroups": 8,
+    "relationshipLinks": 360
+  },
+  "presentation": {
+    "tone": "generated",
+    "icon": "GS",
+    "shortLabel": "GS",
+    "categoryLabel": "Generated / Small",
+    "sortPriority": 80,
+    "tagline": "A compact generated campus with enough cast density for first-week discovery.",
+    "details": [
+      "Generated cast",
+      "Generated links",
+      "Fast smoke profile"
+    ]
+  }
+}

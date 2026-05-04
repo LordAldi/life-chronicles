@@ -1,12 +1,16 @@
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
 use clap::{Parser, Subcommand};
+use indexmap::IndexMap;
 use serde::Serialize;
+use serde_json::json;
 use sim_core::{
-    ActionMenuRequest, EntityDefinition, EntityInspectionView, EntityReferenceView,
+    ActionMenuRequest, EntityDefinition, EntityId, EntityInspectionView, EntityReferenceView,
     KnowledgeRequest, NpcPlanRequest, PlanPickInput, PlanPreviewRequest, ResolvePlanRequest,
-    ResolveWeekRequest, SaveData, load_core, load_game_from_path, save_game_to_path,
+    ResolveWeekRequest, RuntimeEntity, SaveData, generate_world, load_core, load_game_from_path,
+    save_game_to_path,
 };
 
 #[derive(Debug, Parser)]
@@ -27,6 +31,8 @@ enum Command {
     Effects,
     Events,
     Reactions,
+    RumorRules,
+    AggregateRules,
     Templates,
     Knowledge {
         #[arg(long)]
@@ -78,6 +84,8 @@ enum Command {
         #[arg(long = "pick")]
         picks: Vec<String>,
         #[arg(long)]
+        save: Option<PathBuf>,
+        #[arg(long)]
         json: bool,
     },
     SaveResolve {
@@ -102,7 +110,71 @@ enum Command {
         #[arg(long)]
         actor: Option<String>,
         #[arg(long)]
+        save: Option<PathBuf>,
+        #[arg(long)]
+        active_only: bool,
+        #[arg(long)]
+        actor_context: Option<String>,
+        #[arg(long = "pick")]
+        picks: Vec<String>,
+        #[arg(long)]
         show_candidates: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    SimDetail {
+        #[arg(long)]
+        actor: String,
+        #[arg(long = "pick")]
+        picks: Vec<String>,
+        #[arg(long)]
+        save: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    BenchmarkNpcPlanning {
+        #[arg(long)]
+        profile: Option<String>,
+        #[arg(long)]
+        seed: Option<String>,
+        #[arg(long)]
+        save: Option<PathBuf>,
+        #[arg(long, default_value_t = 5)]
+        repeat: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    BenchResolveWeek {
+        #[arg(long)]
+        actor: String,
+        #[arg(long = "pick")]
+        picks: Vec<String>,
+        #[arg(long)]
+        save: Option<PathBuf>,
+        #[arg(long, default_value_t = 5)]
+        iterations: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    BenchPopulationScale {
+        #[arg(long)]
+        people: usize,
+        #[arg(long, default_value_t = 3)]
+        iterations: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    GenerateWorld {
+        #[arg(long)]
+        profile: String,
+        #[arg(long)]
+        seed: String,
+        #[arg(long = "mod-data")]
+        mod_data: Vec<PathBuf>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        report: bool,
         #[arg(long)]
         json: bool,
     },
@@ -128,6 +200,12 @@ fn run() -> Result<()> {
         }
         Some(Command::Reactions) => {
             print_reactions(&loaded);
+        }
+        Some(Command::RumorRules) => {
+            print_rumor_rules(&loaded);
+        }
+        Some(Command::AggregateRules) => {
+            print_aggregate_rules(&loaded);
         }
         Some(Command::Templates) => {
             print_templates(&loaded);
@@ -203,10 +281,20 @@ fn run() -> Result<()> {
                 print_resolved_plan(&loaded, &actor, &picks)?;
             }
         }
-        Some(Command::ResolveWeek { actor, picks, json }) => {
+        Some(Command::ResolveWeek {
+            actor,
+            picks,
+            save,
+            json,
+        }) => {
+            let week_game = if let Some(save_path) = save {
+                load_game_from_path(&cli.data, save_path)?
+            } else {
+                loaded.clone()
+            };
             let picks = parse_plan_picks(&picks)?;
             if json {
-                let view = loaded.api_resolve_week(ResolveWeekRequest {
+                let view = week_game.api_resolve_week(ResolveWeekRequest {
                     actor_def_name: actor,
                     picks,
                 })?;
@@ -216,7 +304,7 @@ fn run() -> Result<()> {
                     bail!("weekly resolution failed");
                 }
             } else {
-                print_resolved_week(&loaded, &actor, &picks)?;
+                print_resolved_week(&week_game, &actor, &picks)?;
             }
         }
         Some(Command::SaveResolve { actor, picks, out }) => {
@@ -232,17 +320,112 @@ fn run() -> Result<()> {
         }
         Some(Command::NpcPlan {
             actor,
+            save,
+            active_only,
+            actor_context,
+            picks,
             show_candidates,
             json,
         }) => {
+            let npc_game = if let Some(save_path) = save {
+                load_game_from_path(&cli.data, save_path)?
+            } else {
+                loaded.clone()
+            };
+            let picks = parse_plan_picks(&picks)?;
             if json {
-                print_api_json(&loaded.api_npc_plans(NpcPlanRequest {
+                print_api_json(&npc_game.api_npc_plans(NpcPlanRequest {
                     actor_def_name: actor,
+                    active_only,
+                    actor_context,
+                    picks,
                     show_candidates,
                 })?)?;
+            } else if active_only {
+                print_active_npc_plans(
+                    &npc_game,
+                    actor.as_deref(),
+                    actor_context.as_deref(),
+                    &picks,
+                    show_candidates,
+                )?;
             } else {
-                print_npc_plans(&loaded, actor.as_deref(), show_candidates)?;
+                print_npc_plans(&npc_game, actor.as_deref(), show_candidates)?;
             }
+        }
+        Some(Command::SimDetail {
+            actor,
+            picks,
+            save,
+            json,
+        }) => {
+            let detail_game = if let Some(save_path) = save {
+                load_game_from_path(&cli.data, save_path)?
+            } else {
+                loaded.clone()
+            };
+            let picks = parse_plan_picks(&picks)?;
+            let report = detail_game.simulation_detail_report(&actor, &picks)?;
+            if json {
+                print_api_json(&report)?;
+            } else {
+                print_simulation_detail_report(&report);
+            }
+        }
+        Some(Command::BenchmarkNpcPlanning {
+            profile,
+            seed,
+            save,
+            repeat,
+            json,
+        }) => {
+            print_npc_planning_benchmark(&cli.data, profile, seed, save.as_ref(), repeat, json)?;
+        }
+        Some(Command::BenchResolveWeek {
+            actor,
+            picks,
+            save,
+            iterations,
+            json,
+        }) => {
+            let benchmark_game = if let Some(save_path) = save {
+                load_game_from_path(&cli.data, &save_path)?
+            } else {
+                loaded.clone()
+            };
+            print_resolve_week_benchmark(
+                &cli.data,
+                &benchmark_game,
+                &actor,
+                &parse_plan_picks(&picks)?,
+                iterations,
+                json,
+            )?;
+        }
+        Some(Command::BenchPopulationScale {
+            people,
+            iterations,
+            json,
+        }) => {
+            print_population_scale_benchmark(&loaded, people, iterations, json)?;
+        }
+        Some(Command::GenerateWorld {
+            profile,
+            seed,
+            mod_data,
+            out,
+            report,
+            json,
+        }) => {
+            print_generate_world(
+                &cli.data,
+                &mod_data,
+                &profile,
+                &seed,
+                out.as_ref(),
+                report,
+                json,
+            )?;
         }
         Some(Command::Load { json }) => {
             if json {
@@ -297,6 +480,14 @@ fn print_load_summary(loaded: &sim_core::LoadedGame) {
         loaded.entity_definitions.len()
     );
     println!("Loaded actions: {} ({action_names})", loaded.actions.len());
+    println!(
+        "Loaded rumor propagation rules: {}",
+        loaded.rumor_propagation_rules.len()
+    );
+    println!(
+        "Loaded aggregate update rules: {}",
+        loaded.aggregate_update_rules.len()
+    );
 }
 
 fn print_effects(loaded: &sim_core::LoadedGame) {
@@ -332,6 +523,50 @@ fn print_reactions(loaded: &sim_core::LoadedGame) {
         println!(
             "- {} [{} -> {}] {}",
             reaction.reaction_id, event_types, reaction.timing, reaction.display_name
+        );
+    }
+}
+
+fn print_rumor_rules(loaded: &sim_core::LoadedGame) {
+    println!(
+        "Loaded rumor propagation rules: {}",
+        loaded.rumor_propagation_rules.len()
+    );
+    for rule in loaded.rumor_propagation_rules.values() {
+        let event_types = if rule.trigger.event_types.is_empty() {
+            "any event".to_owned()
+        } else {
+            rule.trigger.event_types.join(", ")
+        };
+        println!(
+            "- {} [{} -> {}] {}",
+            rule.rule_id, event_types, rule.trigger.timing, rule.display_name
+        );
+    }
+}
+
+fn print_aggregate_rules(loaded: &sim_core::LoadedGame) {
+    println!(
+        "Loaded aggregate update rules: {}",
+        loaded.aggregate_update_rules.len()
+    );
+    for rule in loaded.aggregate_update_rules.values() {
+        let tiers = if rule.detail_tiers.is_empty() {
+            "any tier".to_owned()
+        } else {
+            rule.detail_tiers
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        println!(
+            "- {} [{}; {} effect{}] {}",
+            rule.rule_id,
+            tiers,
+            rule.effects.len(),
+            if rule.effects.len() == 1 { "" } else { "s" },
+            rule.display_name
         );
     }
 }
@@ -867,6 +1102,24 @@ fn print_resolved_week(
     match loaded.resolve_week(actor_def_name, picks) {
         Ok(resolution) => {
             println!("Weekly schedule:");
+            println!(
+                "- planned NPCs: {} of {}",
+                resolution
+                    .schedule
+                    .simulation_detail_report
+                    .planned_npc_count,
+                resolution.schedule.simulation_detail_report.npc_count
+            );
+            let tier_text = resolution
+                .schedule
+                .simulation_detail_report
+                .tier_counts
+                .iter()
+                .map(|(tier, count)| format!("tier {tier}: {count}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            println!("- detail tiers: {tier_text}");
+            println!();
             for (index, actor_plan) in resolution.schedule.actor_plans.iter().enumerate() {
                 if index > 0 {
                     println!();
@@ -998,6 +1251,55 @@ fn print_resolved_week(
                             );
                             for error in &reaction.errors {
                                 println!("  - {error}");
+                            }
+                        }
+                    }
+
+                    println!("Rumor Spread:");
+                    if round.rumor_spreads.is_empty() {
+                        println!("- none");
+                    } else {
+                        for spread in &round.rumor_spreads {
+                            println!(
+                                "{}. {} (score {})",
+                                spread.sequence, spread.message, spread.score
+                            );
+                            for change in &spread.changes {
+                                println!(
+                                    "  - {}.{}.{}: {} -> {}",
+                                    change.entity_def_name,
+                                    change.component,
+                                    change.field,
+                                    change.before,
+                                    change.after
+                                );
+                            }
+                        }
+                    }
+
+                    println!("Aggregate Updates:");
+                    if round.aggregate_updates.is_empty() {
+                        println!("- none");
+                    } else {
+                        for update in &round.aggregate_updates {
+                            println!("{}. {}", update.sequence, update.message);
+                            for change in &update.changes {
+                                println!(
+                                    "  - {}.{}.{}: {} -> {}",
+                                    change.entity_def_name,
+                                    change.component,
+                                    change.field,
+                                    change.before,
+                                    change.after
+                                );
+                            }
+                            for event in &update.events {
+                                println!(
+                                    "  - event {} at {} [{}]",
+                                    event.event_type,
+                                    event.location,
+                                    event.tags.join(", ")
+                                );
                             }
                         }
                     }
@@ -1151,6 +1453,508 @@ fn scheduled_source_label(source: sim_core::ScheduledPlanSource) -> &'static str
     }
 }
 
+#[derive(Debug, Serialize)]
+struct BenchmarkReport {
+    iterations: usize,
+    stages: Vec<BenchmarkStageReport>,
+}
+
+#[derive(Debug, Serialize)]
+struct PopulationScaleBenchmarkReport {
+    synthetic_people: usize,
+    total_runtime_entities: usize,
+    discovered_npc_actors: usize,
+    iterations: usize,
+    note: &'static str,
+    stages: Vec<BenchmarkStageReport>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NpcPlanningBenchmarkReport {
+    source: String,
+    entity_count: usize,
+    npc_count: usize,
+    action_count: usize,
+    repeat: usize,
+    full_debug_skipped: bool,
+    full_debug_skip_reason: Option<String>,
+    plans_built: usize,
+    total_candidates_considered: usize,
+    elapsed_ms: f64,
+    average_ms_per_npc: f64,
+    active_plans_built: usize,
+    active_total_candidates_considered: usize,
+    active_elapsed_ms: f64,
+    active_average_ms_per_npc: f64,
+    active_planned_npc_count: usize,
+    active_estimated_candidate_workload: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct BenchmarkStageReport {
+    name: &'static str,
+    average_ms: f64,
+    min_ms: f64,
+    max_ms: f64,
+}
+
+fn print_resolve_week_benchmark(
+    data_root: &PathBuf,
+    loaded: &sim_core::LoadedGame,
+    actor_def_name: &str,
+    picks: &[PlanPickInput],
+    iterations: usize,
+    json: bool,
+) -> Result<()> {
+    let iterations = iterations.max(1);
+    let mut stages = Vec::new();
+
+    stages.push(run_benchmark_stage("load_core", iterations, || {
+        load_core(data_root).map(|_| ())
+    })?);
+    stages.push(run_benchmark_stage("player_plan", iterations, || {
+        let plan = loaded.build_weekly_plan(actor_def_name, picks);
+        if plan.is_valid {
+            Ok(())
+        } else {
+            bail!("player plan is invalid")
+        }
+    })?);
+    stages.push(run_benchmark_stage(
+        "npc_plans_full_debug",
+        iterations,
+        || {
+            loaded
+                .build_npc_weekly_plans()
+                .map(|_| ())
+                .map_err(Into::into)
+        },
+    )?);
+    stages.push(run_benchmark_stage("active_npc_plans", iterations, || {
+        loaded
+            .build_active_npc_weekly_plans(actor_def_name, picks)
+            .map(|_| ())
+            .map_err(Into::into)
+    })?);
+    stages.push(run_benchmark_stage("weekly_schedule", iterations, || {
+        loaded
+            .build_weekly_schedule(actor_def_name, picks)
+            .map(|_| ())
+            .map_err(Into::into)
+    })?);
+    stages.push(run_benchmark_stage(
+        "resolve_week_core",
+        iterations,
+        || {
+            loaded
+                .resolve_week(actor_def_name, picks)
+                .map(|_| ())
+                .map_err(Into::into)
+        },
+    )?);
+    stages.push(run_benchmark_stage("api_resolve_week", iterations, || {
+        loaded
+            .api_resolve_week(ResolveWeekRequest {
+                actor_def_name: actor_def_name.to_owned(),
+                picks: picks.to_vec(),
+            })
+            .map(|_| ())
+            .map_err(|error| anyhow!("{error:?}"))
+    })?);
+
+    let report = BenchmarkReport { iterations, stages };
+    if json {
+        print_api_json(&report)?;
+    } else {
+        println!(
+            "Resolve-week benchmark ({iterations} iteration{}):",
+            if iterations == 1 { "" } else { "s" }
+        );
+        for stage in &report.stages {
+            println!(
+                "- {:<18} avg {:>8.2} ms | min {:>8.2} ms | max {:>8.2} ms",
+                stage.name, stage.average_ms, stage.min_ms, stage.max_ms
+            );
+        }
+    }
+
+    Ok(())
+}
+
+fn print_population_scale_benchmark(
+    loaded: &sim_core::LoadedGame,
+    people: usize,
+    iterations: usize,
+    json: bool,
+) -> Result<()> {
+    let iterations = iterations.max(1);
+    let setup_started = Instant::now();
+    let mut scaled = loaded.clone();
+    append_synthetic_people(&mut scaled, people)?;
+    let setup_duration = setup_started.elapsed();
+
+    let discovered_npc_actors = scaled.npc_actor_def_names().len();
+    let total_runtime_entities = scaled.world.entities.len();
+    let mut stages = vec![benchmark_stage_from_durations(
+        "synthetic_setup",
+        &[setup_duration],
+    )];
+
+    stages.push(run_benchmark_stage(
+        "npc_actor_discovery",
+        iterations,
+        || {
+            let actors = scaled.npc_actor_def_names();
+            if actors.len() < people {
+                bail!(
+                    "expected at least {people} synthetic NPC actors, discovered {}",
+                    actors.len()
+                );
+            }
+            Ok(())
+        },
+    )?);
+    stages.push(run_benchmark_stage("entity_directory", iterations, || {
+        scaled
+            .api_entity_directory(sim_core::EntityDirectoryRequest {
+                actor_context: Some("Actor_Player".to_owned()),
+                known_only: false,
+                tags: vec!["student".to_owned()],
+                kinds: Vec::new(),
+            })
+            .map(|_| ())
+            .map_err(|error| anyhow!("{error:?}"))
+    })?);
+
+    let report = PopulationScaleBenchmarkReport {
+        synthetic_people: people,
+        total_runtime_entities,
+        discovered_npc_actors,
+        iterations,
+        note: "Population-scale benchmark covers runtime entity insertion, index rebuild, NPC discovery, and directory listing. Full weekly all-NPC planning is intentionally excluded because the current planner still evaluates broad target pools.",
+        stages,
+    };
+
+    if json {
+        print_api_json(&report)?;
+    } else {
+        println!("Population-scale benchmark:");
+        println!("- synthetic people: {}", report.synthetic_people);
+        println!(
+            "- total runtime entities: {}",
+            report.total_runtime_entities
+        );
+        println!("- discovered NPC actors: {}", report.discovered_npc_actors);
+        println!("- iterations: {}", report.iterations);
+        println!("- note: {}", report.note);
+        for stage in &report.stages {
+            println!(
+                "- {:<20} avg {:>8.2} ms | min {:>8.2} ms | max {:>8.2} ms",
+                stage.name, stage.average_ms, stage.min_ms, stage.max_ms
+            );
+        }
+    }
+
+    Ok(())
+}
+
+fn print_npc_planning_benchmark(
+    data_root: &PathBuf,
+    profile: Option<String>,
+    seed: Option<String>,
+    save: Option<&PathBuf>,
+    repeat: usize,
+    json: bool,
+) -> Result<()> {
+    let repeat = repeat.max(1);
+    let (game, source) = if let Some(save_path) = save {
+        (
+            load_game_from_path(data_root, save_path)?,
+            format!("save:{}", save_path.display()),
+        )
+    } else {
+        let profile = profile.ok_or_else(|| {
+            anyhow!("--profile is required unless --save points to an existing runtime save")
+        })?;
+        let seed = seed.ok_or_else(|| {
+            anyhow!("--seed is required unless --save points to an existing runtime save")
+        })?;
+        let generated = generate_world(data_root, &[], &profile, &seed)?;
+        (generated.game, format!("generated:{profile}@{seed}"))
+    };
+
+    let npc_count = game.npc_actor_def_names().len();
+    let action_count = game.actions.len();
+    let entity_count = game.world.entities.len();
+    let full_debug_limit = 100;
+    let full_debug_skipped = npc_count > full_debug_limit;
+    let full_debug_skip_reason = full_debug_skipped.then(|| {
+        format!(
+            "Skipped full all-NPC debug planning because npcCount {npc_count} exceeds release benchmark limit {full_debug_limit}. Active planning is still measured."
+        )
+    });
+    let (plans_built, total_candidates_considered, elapsed_ms, average_ms_per_npc) =
+        if full_debug_skipped {
+            (0, 0, 0.0, 0.0)
+        } else {
+            let mut total_candidates_considered = 0;
+            let started = Instant::now();
+            for _ in 0..repeat {
+                let plans = game.build_npc_weekly_plans()?;
+                total_candidates_considered += plans
+                    .iter()
+                    .map(|plan| plan.considered_candidate_count)
+                    .sum::<usize>();
+            }
+            let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+            let plans_built = npc_count * repeat;
+            let average_ms_per_npc = if plans_built == 0 {
+                0.0
+            } else {
+                elapsed_ms / plans_built as f64
+            };
+            (
+                plans_built,
+                total_candidates_considered,
+                elapsed_ms,
+                average_ms_per_npc,
+            )
+        };
+    let detail_report = game.simulation_detail_report("Actor_Player", &[])?;
+    let mut active_total_candidates_considered = 0;
+    let active_started = Instant::now();
+    for _ in 0..repeat {
+        let plans = game.build_active_npc_weekly_plans("Actor_Player", &[])?;
+        active_total_candidates_considered += plans
+            .iter()
+            .map(|plan| plan.considered_candidate_count)
+            .sum::<usize>();
+    }
+    let active_elapsed = active_started.elapsed();
+    let active_plans_built = detail_report.planned_npc_count * repeat;
+    let active_elapsed_ms = active_elapsed.as_secs_f64() * 1000.0;
+    let active_average_ms_per_npc = if active_plans_built == 0 {
+        0.0
+    } else {
+        active_elapsed_ms / active_plans_built as f64
+    };
+    let report = NpcPlanningBenchmarkReport {
+        source,
+        entity_count,
+        npc_count,
+        action_count,
+        repeat,
+        full_debug_skipped,
+        full_debug_skip_reason,
+        plans_built,
+        total_candidates_considered,
+        elapsed_ms,
+        average_ms_per_npc,
+        active_plans_built,
+        active_total_candidates_considered,
+        active_elapsed_ms,
+        active_average_ms_per_npc,
+        active_planned_npc_count: detail_report.planned_npc_count,
+        active_estimated_candidate_workload: detail_report.estimated_candidate_workload,
+    };
+
+    if json {
+        print_api_json(&report)?;
+    } else {
+        println!("NPC planning benchmark:");
+        println!("- source: {}", report.source);
+        println!("- entities: {}", report.entity_count);
+        println!("- NPCs: {}", report.npc_count);
+        println!("- actions: {}", report.action_count);
+        println!("- repeat: {}", report.repeat);
+        if let Some(reason) = &report.full_debug_skip_reason {
+            println!("- full debug planning: {reason}");
+        } else {
+            println!("- plans built: {}", report.plans_built);
+            println!(
+                "- total candidates considered: {}",
+                report.total_candidates_considered
+            );
+            println!("- elapsed: {:.2} ms", report.elapsed_ms);
+            println!(
+                "- average per NPC plan: {:.4} ms",
+                report.average_ms_per_npc
+            );
+        }
+        println!("- active planned NPCs: {}", report.active_planned_npc_count);
+        println!(
+            "- active estimated candidate workload: {}",
+            report.active_estimated_candidate_workload
+        );
+        println!("- active plans built: {}", report.active_plans_built);
+        println!(
+            "- active candidates considered: {}",
+            report.active_total_candidates_considered
+        );
+        println!("- active elapsed: {:.2} ms", report.active_elapsed_ms);
+        println!(
+            "- active average per NPC plan: {:.4} ms",
+            report.active_average_ms_per_npc
+        );
+    }
+
+    Ok(())
+}
+
+fn print_generate_world(
+    data_root: &PathBuf,
+    mod_roots: &[PathBuf],
+    profile_id: &str,
+    seed: &str,
+    out: Option<&PathBuf>,
+    report: bool,
+    json: bool,
+) -> Result<()> {
+    let generated = generate_world(data_root, mod_roots, profile_id, seed)?;
+    if let Some(out) = out {
+        save_game_to_path(&generated.game, out)?;
+        let save = generated.game.to_save_data();
+        if !json {
+            print_save_summary("Saved generated world", Some(out), &save);
+        }
+    }
+
+    if json {
+        print_api_json(&generated.report)?;
+    } else if report || out.is_none() {
+        print_generation_report(&generated.report);
+    } else {
+        println!(
+            "Generated world `{}` with seed `{}`.",
+            generated.report.profile_id, generated.report.seed
+        );
+        println!(
+            "Created {} entities. Use --report to print recipe details.",
+            generated.report.created_entities.len()
+        );
+    }
+
+    Ok(())
+}
+
+fn print_generation_report(report: &sim_core::GenerationReport) {
+    println!("Generation report:");
+    println!("- profile: {}", report.profile_id);
+    println!("- seed: {}", report.seed);
+    println!("- created entities: {}", report.created_entities.len());
+    if !report.created_counts.is_empty() {
+        println!("Created counts:");
+        for (key, count) in &report.created_counts {
+            println!("- {key}: {count}");
+        }
+    }
+    if !report.skipped_recipes.is_empty() {
+        println!("Skipped recipes:");
+        for skipped in &report.skipped_recipes {
+            println!("- {}: {}", skipped.recipe_id, skipped.reason);
+        }
+    }
+    if !report.warnings.is_empty() {
+        println!("Warnings:");
+        for warning in &report.warnings {
+            println!("- {warning}");
+        }
+    }
+    if !report.errors.is_empty() {
+        println!("Errors:");
+        for error in &report.errors {
+            println!("- {error}");
+        }
+    }
+}
+
+fn append_synthetic_people(loaded: &mut sim_core::LoadedGame, people: usize) -> Result<()> {
+    let next_id = loaded
+        .world
+        .entities
+        .iter()
+        .map(|entity| entity.id.0)
+        .max()
+        .unwrap_or(0)
+        + 1;
+
+    loaded.world.entities.reserve(people);
+    for index in 0..people {
+        let def_name = format!("Actor_Synthetic_{index:07}");
+        let mut components = IndexMap::new();
+        components.insert(
+            "Tags".to_owned(),
+            json!({
+                "values": ["student", "synthetic"]
+            }),
+        );
+        components.insert(
+            "Description".to_owned(),
+            json!({
+                "name": format!("Synthetic Student {}", index + 1),
+                "pronouns": "they/them/their/theirs/themselves",
+                "adjectives": ["synthetic"]
+            }),
+        );
+
+        loaded.world.entities.push(RuntimeEntity {
+            id: EntityId(next_id + index as u64),
+            def_name,
+            components,
+        });
+    }
+
+    loaded.world.rebuild_indexes();
+    Ok(())
+}
+
+fn benchmark_stage_from_durations(
+    name: &'static str,
+    durations: &[Duration],
+) -> BenchmarkStageReport {
+    BenchmarkStageReport {
+        name,
+        average_ms: duration_average_ms(durations),
+        min_ms: durations
+            .iter()
+            .min()
+            .copied()
+            .unwrap_or_default()
+            .as_secs_f64()
+            * 1000.0,
+        max_ms: durations
+            .iter()
+            .max()
+            .copied()
+            .unwrap_or_default()
+            .as_secs_f64()
+            * 1000.0,
+    }
+}
+
+fn run_benchmark_stage(
+    name: &'static str,
+    iterations: usize,
+    mut run_once: impl FnMut() -> Result<()>,
+) -> Result<BenchmarkStageReport> {
+    let mut durations = Vec::with_capacity(iterations);
+    for _ in 0..iterations {
+        let started = Instant::now();
+        run_once()?;
+        durations.push(started.elapsed());
+    }
+
+    Ok(benchmark_stage_from_durations(name, &durations))
+}
+
+fn duration_average_ms(durations: &[Duration]) -> f64 {
+    if durations.is_empty() {
+        return 0.0;
+    }
+    durations.iter().map(Duration::as_secs_f64).sum::<f64>() * 1000.0 / durations.len() as f64
+}
+
 fn print_npc_plans(
     loaded: &sim_core::LoadedGame,
     actor_def_name: Option<&str>,
@@ -1195,8 +1999,115 @@ fn print_npc_plans(
                 "Considered candidates: {}",
                 npc_plan.considered_candidate_count
             );
+            if !npc_plan.provider_diagnostics.is_empty() {
+                println!("Provider diagnostics:");
+                for diagnostic in &npc_plan.provider_diagnostics {
+                    println!(
+                        "- {} / {}: {}",
+                        diagnostic.action_id, diagnostic.source, diagnostic.candidate_count
+                    );
+                }
+            }
         }
     }
 
     Ok(())
+}
+
+fn print_active_npc_plans(
+    loaded: &sim_core::LoadedGame,
+    actor_def_name: Option<&str>,
+    actor_context: Option<&str>,
+    picks: &[PlanPickInput],
+    show_candidates: bool,
+) -> Result<()> {
+    let actor_context =
+        actor_context.ok_or_else(|| anyhow!("--active-only requires --actor-context"))?;
+    let mut plans = loaded.build_active_npc_weekly_plans(actor_context, picks)?;
+    if let Some(actor_def_name) = actor_def_name {
+        plans.retain(|plan| plan.actor_def_name == actor_def_name);
+    }
+
+    if plans.is_empty() {
+        println!("Active NPC weekly plans: none");
+        return Ok(());
+    }
+
+    println!("Active NPC weekly plans for context {actor_context}:");
+    for (index, npc_plan) in plans.iter().enumerate() {
+        if index > 0 {
+            println!();
+        }
+        print_weekly_plan_summary(loaded, &npc_plan.actor_name, &npc_plan.plan);
+        if show_candidates {
+            println!();
+            println!(
+                "Considered candidates: {}",
+                npc_plan.considered_candidate_count
+            );
+            if !npc_plan.provider_diagnostics.is_empty() {
+                println!("Provider diagnostics:");
+                for diagnostic in &npc_plan.provider_diagnostics {
+                    println!(
+                        "- {} / {}: {}",
+                        diagnostic.action_id, diagnostic.source, diagnostic.candidate_count
+                    );
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn print_simulation_detail_report(report: &sim_core::SimulationDetailReport) {
+    println!(
+        "Simulation detail for {}:",
+        entity_reference_label(&report.player)
+    );
+    println!("- NPCs: {}", report.npc_count);
+    println!("- planned NPCs: {}", report.planned_npc_count);
+    println!(
+        "- estimated candidate workload: {}",
+        report.estimated_candidate_workload
+    );
+    println!("- tier counts:");
+    for (tier, count) in &report.tier_counts {
+        println!("  - tier {tier}: {count}");
+    }
+    println!();
+    println!("Assignments:");
+    if report.assignments.is_empty() {
+        println!("- none");
+        return;
+    }
+
+    for assignment in report.assignments.iter().take(40) {
+        let reason_text = if assignment.reasons.is_empty() {
+            "no scoring reasons".to_owned()
+        } else {
+            assignment
+                .reasons
+                .iter()
+                .take(3)
+                .map(|reason| format!("{} (+{})", reason.code, reason.score))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        println!(
+            "- {}: tier {}, {}, score {} [{}]",
+            entity_reference_label(&assignment.actor),
+            assignment.tier,
+            if assignment.is_planned {
+                "planned"
+            } else {
+                "not planned"
+            },
+            assignment.score,
+            reason_text
+        );
+    }
+    if report.assignments.len() > 40 {
+        println!("- ... {} more", report.assignments.len() - 40);
+    }
 }

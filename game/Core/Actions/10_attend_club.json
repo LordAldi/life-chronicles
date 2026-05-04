@@ -43,6 +43,13 @@
     {
       "type": "modifyComponentField",
       "entity": "actor",
+      "component": "Knowledge",
+      "field": "clubRhythm",
+      "delta": 1
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "actor",
       "component": "StudentState",
       "field": "stress",
       "delta": 1
@@ -77,5 +84,27 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "byTags",
+        "allTags": [
+          "club"
+        ],
+        "allComponents": [
+          "Description",
+          "Club"
+        ],
+        "maxCandidates": 12
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "social",
+    "icon": "CL",
+    "shortLabel": "CL",
+    "categoryLabel": "Club",
+    "sortPriority": 65
+  }
 }

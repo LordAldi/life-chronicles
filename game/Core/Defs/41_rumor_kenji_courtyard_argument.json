@@ -20,5 +20,11 @@
         "kenji_courtyard_argument"
       ]
     }
+  },
+  "presentation": {
+    "tone": "rumor",
+    "icon": "RU",
+    "shortLabel": "RU",
+    "pageSubtitle": "Rumor File"
   }
 }

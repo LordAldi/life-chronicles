@@ -1,0 +1,7 @@
+{
+  "effectType": "emitAggregateEvent",
+  "displayName": "Emit Aggregate Event",
+  "executor": "engine",
+  "schema": "Schemas/Effects/emit_aggregate_event.schema.json",
+  "description": "Creates a structured aggregate event record during background update resolution."
+}

@@ -8,35 +8,65 @@
   export let filter = "all";
   export let filterOptions: Array<{ value: string; label: string }> = [];
   export let emptyText = "Nothing is visible here yet.";
+  export let plannedCountsByTarget: Record<string, number> = {};
   export let onSearch: (value: string) => void = () => {};
   export let onFilter: (value: string) => void = () => {};
   export let onSelect: (defName: string) => void = () => {};
+
+  let localSearch = search;
+  let localFilter = filter;
+  let lastSearchProp = search;
+  let lastFilterProp = filter;
 
   function normalize(value: string) {
     return value.trim().toLowerCase();
   }
 
-  function matchesFilter(entry: EntityDirectoryEntryView) {
-    return filter === "all" || entry.entity.kind === filter || entry.tags.includes(filter);
+  function matchesFilter(entry: EntityDirectoryEntryView, selectedFilter: string) {
+    const tags = entry.tags ?? [];
+    return (
+      selectedFilter === "all" ||
+      entry.entity.kind === selectedFilter ||
+      tags.includes(selectedFilter)
+    );
   }
 
-  function matchesSearch(entry: EntityDirectoryEntryView) {
-    const query = normalize(search);
+  function matchesSearch(entry: EntityDirectoryEntryView, query: string) {
     if (!query) {
       return true;
     }
+    const tags = entry.tags ?? [];
     return (
       normalize(entry.entity.displayName).includes(query) ||
       normalize(entry.entity.defName).includes(query) ||
-      entry.tags.some((tag) => normalize(tag).includes(query))
+      normalize(entry.entity.kind).includes(query) ||
+      normalize(entry.parentLocation?.displayName ?? "").includes(query) ||
+      tags.some((tag) => normalize(tag).includes(query))
     );
   }
 
   function handleSearch(event: Event) {
-    onSearch((event.currentTarget as HTMLInputElement).value);
+    localSearch = (event.currentTarget as HTMLInputElement).value;
+    onSearch(localSearch);
   }
 
-  $: visibleEntries = entries.filter((entry) => matchesFilter(entry) && matchesSearch(entry));
+  function setFilter(value: string) {
+    localFilter = value;
+    onFilter(value);
+  }
+
+  $: if (search !== lastSearchProp) {
+    localSearch = search;
+    lastSearchProp = search;
+  }
+  $: if (filter !== lastFilterProp) {
+    localFilter = filter;
+    lastFilterProp = filter;
+  }
+  $: normalizedSearch = normalize(localSearch);
+  $: visibleEntries = (entries ?? []).filter(
+    (entry) => matchesFilter(entry, localFilter) && matchesSearch(entry, normalizedSearch)
+  );
 </script>
 
 <section class="directory-panel">
@@ -50,7 +80,7 @@
     type="search"
     aria-label={`Search ${title}`}
     placeholder="Search"
-    value={search}
+    bind:value={localSearch}
     oninput={handleSearch}
   />
 
@@ -58,10 +88,10 @@
     <div class="filter-row" aria-label={`${title} filters`}>
       {#each filterOptions as option}
         <button
-          class:active={filter === option.value}
+          class:active={localFilter === option.value}
           class="filter-button"
           type="button"
-          onclick={() => onFilter(option.value)}
+          onclick={() => setFilter(option.value)}
         >
           {option.label}
         </button>
@@ -88,6 +118,9 @@
             </span>
             {#if entry.parentLocation}
               <em>{entry.parentLocation.displayName}</em>
+            {/if}
+            {#if plannedCountsByTarget[entry.entity.defName] > 0}
+              <mark>{plannedCountsByTarget[entry.entity.defName]} planned</mark>
             {/if}
           </button>
         </li>

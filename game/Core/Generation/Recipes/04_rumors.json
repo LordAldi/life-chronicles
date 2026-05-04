@@ -1,0 +1,25 @@
+{
+  "recipeID": "core.gen.rumor",
+  "kind": "rumor",
+  "tags": ["rumor", "generated"],
+  "count": { "fillBudget": "rumors" },
+  "defNameTemplate": "Rumor_Generated_{index}",
+  "components": {
+    "Description": {
+      "name": { "generate": "template", "text": "Generated rumor {index}" },
+      "definiteName": { "generate": "template", "text": "the generated rumor {index}" },
+      "indefiniteName": { "generate": "template", "text": "a generated rumor {index}" },
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Rumor": {
+      "summary": "A small school rumor is making rounds.",
+      "subjectID": { "generate": "entityRef", "query": { "allTags": ["student"] } },
+      "locationID": { "generate": "entityRef", "query": { "allTags": ["rumor_source"] } },
+      "heat": { "generate": "intRange", "min": 0, "max": 15 },
+      "credibility": { "generate": "intRange", "min": 35, "max": 70 }
+    },
+    "Tags": {
+      "values": ["rumor"]
+    }
+  }
+}

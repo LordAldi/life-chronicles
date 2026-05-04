@@ -1,0 +1,6 @@
+{
+  "eventType": "core.event.aggregate_background_shift",
+  "displayName": "Background Shift",
+  "description": "A background population or low-detail actor changed through aggregate simulation.",
+  "defaultTags": ["aggregate", "background"]
+}

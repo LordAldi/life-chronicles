@@ -1,0 +1,36 @@
+{
+  "ruleID": "core.rumor_spread.clubmates",
+  "displayName": "Clubmate Rumor Spread",
+  "trigger": {
+    "timing": "event",
+    "eventTypes": ["core.event.rumor_found", "core.event.rumor_shared"],
+    "anyTags": ["rumor"]
+  },
+  "recipientQuery": {
+    "scope": "clubmates",
+    "anchor": "source",
+    "allTags": ["student"],
+    "allComponents": ["Knowledge"],
+    "excludeSource": true,
+    "onlyMissingKnowledge": true,
+    "maxRecipientsPerEvent": 2,
+    "maxRecipientsPerWeek": 1
+  },
+  "scoring": {
+    "baseScore": 10,
+    "rumorHeatWeight": 1,
+    "clubOverlapScore": 12,
+    "relationshipFieldScores": {
+      "familiarity": 1,
+      "trust": 1
+    }
+  },
+  "knowledgeEffect": {
+    "knowledgeDelta": 1,
+    "maxKnowledgeValue": 1
+  },
+  "rumorEffect": {
+    "heatDeltaOnTransfer": 1,
+    "minHeat": 0
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "profileID": "core.start.northbridge_story_seed",
+  "displayName": "Northbridge Story Seed",
+  "kind": "story",
+  "summary": "Hand-authored opening with the cleanest first-week story.",
+  "defaultActorDefName": "Actor_Player",
+  "presentation": {
+    "tone": "story",
+    "icon": "ST",
+    "shortLabel": "ST",
+    "categoryLabel": "Story / Small",
+    "sortPriority": 100,
+    "tagline": "Hand-authored opening with the cleanest first-week story.",
+    "details": [
+      "High school skin",
+      "Curated cast",
+      "Best first playthrough"
+    ]
+  }
+}

@@ -1,11 +1,13 @@
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use indexmap::IndexMap;
+use rayon::prelude::*;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use thiserror::Error;
 
 pub const CURRENT_SAVE_VERSION: u32 = 1;
@@ -52,6 +54,14 @@ pub enum LoadError {
     },
     #[error("invalid travel config: {message}")]
     InvalidTravelConfig { message: String },
+    #[error("invalid simulation detail config: {message}")]
+    InvalidSimulationDetailConfig { message: String },
+    #[error("invalid calendar config: {message}")]
+    InvalidCalendarConfig { message: String },
+    #[error("invalid UI token config: {message}")]
+    InvalidUiTokenConfig { message: String },
+    #[error("invalid SimulationDetail on entity `{def_name}`: {message}")]
+    InvalidSimulationDetail { def_name: String, message: String },
     #[error("invalid TravelScope on entity `{def_name}`: {message}")]
     InvalidTravelScope { def_name: String, message: String },
     #[error("action `{action_id}` uses unregistered effect type `{effect_type}`")]
@@ -116,6 +126,43 @@ pub enum LoadError {
         knowledge_id: String,
         rumor_def_name: String,
     },
+    #[error("rumor propagation rule `{rule_id}` references unknown event type `{event_type}`")]
+    RumorPropagationUnknownEventType { rule_id: String, event_type: String },
+    #[error(
+        "rumor propagation rule `{rule_id}` references unknown knowledge topic `{knowledge_id}`"
+    )]
+    RumorPropagationUnknownKnowledge {
+        rule_id: String,
+        knowledge_id: String,
+    },
+    #[error("rumor propagation rule `{rule_id}` uses invalid recipient scope `{scope}`")]
+    RumorPropagationInvalidScope { rule_id: String, scope: String },
+    #[error("rumor propagation rule `{rule_id}` has invalid cap: {message}")]
+    RumorPropagationInvalidCap { rule_id: String, message: String },
+    #[error("rumor propagation rule `{rule_id}` has invalid trigger timing `{timing}`")]
+    RumorPropagationInvalidTiming { rule_id: String, timing: String },
+    #[error("rumor propagation rule `{rule_id}` has invalid relationship effect: {message}")]
+    RumorPropagationInvalidRelationshipEffect { rule_id: String, message: String },
+    #[error("aggregate update rule `{rule_id}` uses invalid timing `{timing}`")]
+    AggregateUpdateInvalidTiming { rule_id: String, timing: String },
+    #[error("aggregate update rule `{rule_id}` has invalid tier: {message}")]
+    AggregateUpdateInvalidTier { rule_id: String, message: String },
+    #[error("aggregate update rule `{rule_id}` has invalid target query: {message}")]
+    AggregateUpdateInvalidTargetQuery { rule_id: String, message: String },
+    #[error("aggregate update rule `{rule_id}` references unknown event type `{event_type}`")]
+    AggregateUpdateUnknownEventType { rule_id: String, event_type: String },
+    #[error("aggregate update rule `{rule_id}` uses unregistered effect type `{effect_type}`")]
+    AggregateUpdateUnregisteredEffect {
+        rule_id: String,
+        effect_type: String,
+    },
+    #[error("aggregate update rule `{rule_id}` uses unsupported effect `{effect_type}`")]
+    AggregateUpdateUnsupportedEffect {
+        rule_id: String,
+        effect_type: String,
+    },
+    #[error("aggregate update rule `{rule_id}` has invalid effect data: {message}")]
+    AggregateUpdateInvalidEffect { rule_id: String, message: String },
     #[error("knowledge topic `{knowledge_id}` has invalid redaction: {message}")]
     KnowledgeInvalidRedaction {
         knowledge_id: String,
@@ -135,6 +182,29 @@ pub enum LoadError {
     UnknownKnowledgeGate {
         action_id: String,
         knowledge_id: String,
+    },
+    #[error("goal `{goal_id}` has invalid data: {message}")]
+    InvalidGoal { goal_id: String, message: String },
+    #[error("goal `{goal_id}` references unknown entity `{entity_def_name}`")]
+    GoalUnknownEntity {
+        goal_id: String,
+        entity_def_name: String,
+    },
+    #[error("goal `{goal_id}` references unknown action `{action_id}`")]
+    GoalUnknownAction { goal_id: String, action_id: String },
+    #[error("goal `{goal_id}` references unknown knowledge topic `{knowledge_id}`")]
+    GoalUnknownKnowledge {
+        goal_id: String,
+        knowledge_id: String,
+    },
+    #[error("action `{action_id}` has invalid npcCandidateProvider: {message}")]
+    InvalidNpcCandidateProvider { action_id: String, message: String },
+    #[error(
+        "action `{action_id}` npcCandidateProvider references unknown target `{target_def_name}`"
+    )]
+    NpcCandidateUnknownFixedTarget {
+        action_id: String,
+        target_def_name: String,
     },
 }
 
@@ -191,6 +261,43 @@ pub enum SaveLoadError {
     },
     #[error("invalid saved Relationship on entity `{def_name}`: {message}")]
     InvalidRelationship { def_name: String, message: String },
+    #[error("failed to load base data: {message}")]
+    BaseLoad { message: String },
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+}
+
+#[derive(Debug, Error)]
+pub enum GenerationError {
+    #[error("generation root does not exist: {path}")]
+    DataRootMissing { path: String },
+    #[error("duplicate {kind} `{id}` in {new_path} (first seen in {first_path})")]
+    Duplicate {
+        kind: &'static str,
+        id: String,
+        first_path: String,
+        new_path: String,
+    },
+    #[error("invalid generation data in `{id}`: {message}")]
+    Invalid { id: String, message: String },
+    #[error("unknown world generation profile `{profile_id}`")]
+    UnknownProfile { profile_id: String },
+    #[error("world generation profile `{profile_id}` requires unknown anchor `{def_name}`")]
+    UnknownRequiredAnchor {
+        profile_id: String,
+        def_name: String,
+    },
+    #[error("world generation profile `{profile_id}` requires unknown recipe `{recipe_id}`")]
+    UnknownRequiredRecipe {
+        profile_id: String,
+        recipe_id: String,
+    },
+    #[error("required recipe `{recipe_id}` could not run: {reason}")]
+    RequiredRecipeSkipped { recipe_id: String, reason: String },
+    #[error("generation failed: {message}")]
+    Failed { message: String },
     #[error("failed to load base data: {message}")]
     BaseLoad { message: String },
     #[error(transparent)]
@@ -334,6 +441,330 @@ pub struct KnowledgeRedaction {
     pub field: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDefinition {
+    #[serde(rename = "goalID")]
+    pub goal_id: String,
+    pub display_name: String,
+    pub kind: String,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+    #[serde(default)]
+    pub priority: i64,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub related_entities: Vec<String>,
+    #[serde(default)]
+    pub suggested_actions: Vec<String>,
+    #[serde(default)]
+    pub recommended_actions: Vec<GoalRecommendedActionDefinition>,
+    #[serde(default)]
+    pub deadline: Option<GoalDeadlineDefinition>,
+    #[serde(default)]
+    pub deadline_consequence: Option<GoalDeadlineConsequenceDefinition>,
+    #[serde(default)]
+    pub knowledge_gate: Option<String>,
+    #[serde(default)]
+    pub completion_knowledge: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalRecommendedActionDefinition {
+    #[serde(rename = "actionID")]
+    pub action_id: String,
+    pub target_def_name: String,
+    pub reason: String,
+    #[serde(default)]
+    pub priority: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDeadlineDefinition {
+    pub due_week: u64,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default = "default_goal_warning_weeks")]
+    pub warning_weeks: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDeadlineConsequenceDefinition {
+    pub summary: String,
+    #[serde(default)]
+    pub timing: GoalDeadlineConsequenceTiming,
+    #[serde(default)]
+    pub primary_entity: Option<String>,
+    #[serde(default)]
+    pub effects: Vec<ActionEffect>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDeadlineConsequenceTiming {
+    #[serde(default = "default_goal_consequence_timing_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub delay_weeks: u64,
+}
+
+impl Default for GoalDeadlineConsequenceTiming {
+    fn default() -> Self {
+        Self {
+            mode: default_goal_consequence_timing_mode(),
+            delay_weeks: 0,
+        }
+    }
+}
+
+fn default_goal_warning_weeks() -> u64 {
+    1
+}
+
+fn default_goal_consequence_timing_mode() -> String {
+    "immediate".to_owned()
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorPropagationRuleDefinition {
+    #[serde(rename = "ruleID")]
+    pub rule_id: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub trigger: RumorPropagationTrigger,
+    #[serde(default)]
+    pub recipient_query: RumorRecipientQuery,
+    #[serde(default)]
+    pub scoring: RumorPropagationScoring,
+    #[serde(default)]
+    pub knowledge_effect: RumorKnowledgeEffect,
+    #[serde(default)]
+    pub rumor_effect: RumorEffect,
+    #[serde(default)]
+    pub relationship_effects: Vec<RumorRelationshipEffect>,
+    #[serde(default)]
+    pub output: RumorPropagationOutput,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorPropagationTrigger {
+    #[serde(default = "default_rumor_propagation_timing")]
+    pub timing: String,
+    #[serde(default)]
+    pub event_types: Vec<String>,
+    #[serde(default)]
+    pub action_ids: Vec<String>,
+    #[serde(default)]
+    pub all_tags: Vec<String>,
+    #[serde(default)]
+    pub any_tags: Vec<String>,
+}
+
+impl Default for RumorPropagationTrigger {
+    fn default() -> Self {
+        Self {
+            timing: default_rumor_propagation_timing(),
+            event_types: Vec::new(),
+            action_ids: Vec::new(),
+            all_tags: Vec::new(),
+            any_tags: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorRecipientQuery {
+    #[serde(default = "default_rumor_recipient_scope")]
+    pub scope: String,
+    #[serde(default)]
+    pub anchor: Option<String>,
+    #[serde(default)]
+    pub relationship_direction: Option<String>,
+    #[serde(default)]
+    pub all_tags: Vec<String>,
+    #[serde(default)]
+    pub any_tags: Vec<String>,
+    #[serde(default)]
+    pub all_components: Vec<String>,
+    #[serde(default)]
+    pub exclude_source: bool,
+    #[serde(default)]
+    pub exclude_target: bool,
+    #[serde(default = "default_true")]
+    pub only_missing_knowledge: bool,
+    #[serde(default)]
+    pub max_recipients_per_event: Option<usize>,
+    #[serde(default)]
+    pub max_recipients_per_week: Option<usize>,
+}
+
+impl Default for RumorRecipientQuery {
+    fn default() -> Self {
+        Self {
+            scope: default_rumor_recipient_scope(),
+            anchor: None,
+            relationship_direction: None,
+            all_tags: Vec::new(),
+            any_tags: Vec::new(),
+            all_components: Vec::new(),
+            exclude_source: false,
+            exclude_target: false,
+            only_missing_knowledge: true,
+            max_recipients_per_event: None,
+            max_recipients_per_week: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorPropagationScoring {
+    #[serde(default)]
+    pub base_score: i64,
+    #[serde(default)]
+    pub rumor_heat_weight: i64,
+    #[serde(default)]
+    pub rumor_credibility_weight: i64,
+    #[serde(default)]
+    pub same_location_score: i64,
+    #[serde(default)]
+    pub club_overlap_score: i64,
+    #[serde(default)]
+    pub relationship_field_scores: IndexMap<String, i64>,
+    #[serde(default)]
+    pub social_field_scores: IndexMap<String, i64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorKnowledgeEffect {
+    #[serde(default)]
+    pub knowledge_id: Option<String>,
+    #[serde(default = "default_one_i64")]
+    pub knowledge_delta: i64,
+    #[serde(default = "default_one_i64")]
+    pub max_knowledge_value: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorEffect {
+    #[serde(default)]
+    pub heat_delta_on_transfer: i64,
+    #[serde(default)]
+    pub weekly_decay_delta: i64,
+    #[serde(default)]
+    pub min_heat: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorRelationshipEffect {
+    pub source: String,
+    pub target: String,
+    pub field: String,
+    pub delta: i64,
+    #[serde(default)]
+    pub create_if_missing: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorPropagationOutput {
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AggregateUpdateRuleDefinition {
+    #[serde(rename = "ruleID")]
+    pub rule_id: String,
+    pub display_name: String,
+    #[serde(default = "default_aggregate_update_timing")]
+    pub timing: String,
+    #[serde(default)]
+    pub target_query: AggregateTargetQuery,
+    #[serde(default)]
+    pub detail_tiers: Vec<u8>,
+    #[serde(default)]
+    pub include_planned_actors: bool,
+    #[serde(default)]
+    pub conditions: Vec<AggregateCondition>,
+    #[serde(default)]
+    pub effects: Vec<ActionEffect>,
+    #[serde(default)]
+    pub event: Option<AggregateEventTemplate>,
+    #[serde(default)]
+    pub output: AggregateOutput,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AggregateTargetQuery {
+    #[serde(default)]
+    pub kinds: Vec<String>,
+    #[serde(default)]
+    pub all_tags: Vec<String>,
+    #[serde(default)]
+    pub any_tags: Vec<String>,
+    #[serde(default)]
+    pub all_components: Vec<String>,
+    #[serde(default)]
+    pub population_groups: bool,
+    #[serde(default)]
+    pub named_actors: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AggregateCondition {
+    #[serde(rename = "type", default)]
+    pub condition_type: String,
+    #[serde(default)]
+    pub component: Option<String>,
+    #[serde(default)]
+    pub field: Option<String>,
+    #[serde(default)]
+    pub min: Option<i64>,
+    #[serde(default)]
+    pub max: Option<i64>,
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub event_types: Vec<String>,
+    #[serde(default)]
+    pub event_tags: Vec<String>,
+    #[serde(default)]
+    pub min_count: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AggregateEventTemplate {
+    #[serde(rename = "eventType")]
+    pub event_type: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub payload: Value,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AggregateOutput {
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReactionTrigger {
@@ -390,6 +821,8 @@ pub struct ReactionRelationshipRequirement {
 pub struct EntityDefinition {
     pub def_name: String,
     pub components: IndexMap<String, Value>,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
 }
 
 impl EntityDefinition {
@@ -404,12 +837,338 @@ impl EntityDefinition {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct NamePoolDefinition {
+    #[serde(rename = "poolID")]
+    pub pool_id: String,
+    pub name_type: String,
+    #[serde(default)]
+    pub entries: Vec<NameEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameEntry {
+    pub id: String,
+    pub value: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default = "default_generation_weight")]
+    pub weight: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldGenerationProfile {
+    #[serde(rename = "profileID")]
+    pub profile_id: String,
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+    #[serde(default)]
+    pub budgets: IndexMap<String, usize>,
+    #[serde(default)]
+    pub required_anchors: Vec<String>,
+    #[serde(default)]
+    pub required_recipes: Vec<String>,
+    #[serde(default)]
+    pub default_name_tags: Vec<String>,
+    #[serde(default)]
+    pub scale: Option<usize>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartProfileDefinition {
+    #[serde(rename = "profileID")]
+    pub profile_id: String,
+    pub display_name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+    #[serde(default)]
+    pub default_actor_def_name: Option<String>,
+    #[serde(default)]
+    pub load_data_root: Option<String>,
+    #[serde(default)]
+    pub generation_profile_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationRecipe {
+    #[serde(rename = "recipeID")]
+    pub recipe_id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub count: GenerationCount,
+    #[serde(default)]
+    pub conditions: GenerationCondition,
+    #[serde(default)]
+    pub placement: GenerationPlacement,
+    #[serde(default)]
+    pub def_name_template: Option<String>,
+    #[serde(default)]
+    pub components: IndexMap<String, Value>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationCount {
+    #[serde(default)]
+    pub fixed: Option<usize>,
+    #[serde(default)]
+    pub fill_budget: Option<String>,
+    #[serde(default)]
+    pub min: Option<usize>,
+    #[serde(default)]
+    pub max: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationCondition {
+    #[serde(default)]
+    pub requires_entity: Vec<String>,
+    #[serde(default)]
+    pub requires_any_entity_with_tags: Vec<String>,
+    #[serde(default)]
+    pub requires_ancestor_tags: Vec<String>,
+    #[serde(default)]
+    pub forbids_ancestor_tags: Vec<String>,
+    #[serde(default)]
+    pub requires_population_at_least: Option<usize>,
+    #[serde(default)]
+    pub unique: bool,
+    #[serde(default)]
+    pub max_per_parent: Option<usize>,
+    #[serde(default)]
+    pub chance: Option<f64>,
+    #[serde(default)]
+    pub min_profile_scale: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationPlacement {
+    #[serde(default)]
+    pub parent_def_name: Option<String>,
+    #[serde(default)]
+    pub parent_query: Option<GenerationEntityQuery>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationEntityQuery {
+    #[serde(default)]
+    pub all_tags: Vec<String>,
+    #[serde(default)]
+    pub any_tags: Vec<String>,
+    #[serde(default)]
+    pub all_components: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationCatalog {
+    pub name_pools: IndexMap<String, NamePoolDefinition>,
+    pub profiles: IndexMap<String, WorldGenerationProfile>,
+    pub recipes: IndexMap<String, GenerationRecipe>,
+}
+
+impl GenerationCatalog {
+    pub fn catalog_view(&self) -> GenerationCatalogView {
+        GenerationCatalogView {
+            name_pool_count: self.name_pools.len(),
+            profile_count: self.profiles.len(),
+            recipe_count: self.recipes.len(),
+            profiles: self
+                .profiles
+                .values()
+                .map(|profile| GenerationProfileSummaryView {
+                    profile_id: profile.profile_id.clone(),
+                    display_name: profile.display_name.clone(),
+                    presentation: profile.presentation.clone(),
+                    scale: profile.scale,
+                    budgets: profile.budgets.clone(),
+                    required_anchors: profile.required_anchors.clone(),
+                    required_recipes: profile.required_recipes.clone(),
+                    default_name_tags: profile.default_name_tags.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationCatalogView {
+    pub name_pool_count: usize,
+    pub profile_count: usize,
+    pub recipe_count: usize,
+    pub profiles: Vec<GenerationProfileSummaryView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationProfileSummaryView {
+    pub profile_id: String,
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+    pub scale: Option<usize>,
+    pub budgets: IndexMap<String, usize>,
+    pub required_anchors: Vec<String>,
+    pub required_recipes: Vec<String>,
+    pub default_name_tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartProfileCatalogView {
+    pub profiles: Vec<StartProfileView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartProfileView {
+    pub profile_id: String,
+    pub display_name: String,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_actor_def_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub load_data_root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generation_profile_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generation_profile: Option<GenerationProfileSummaryView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratedWorld {
+    pub game: LoadedGame,
+    pub report: GenerationReport,
+}
+
+impl GeneratedWorld {
+    pub fn into_loaded_game(self) -> LoadedGame {
+        self.game
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationReport {
+    pub seed: String,
+    pub profile_id: String,
+    pub profile_display_name: String,
+    #[serde(default)]
+    pub created_counts: IndexMap<String, usize>,
+    #[serde(default)]
+    pub created_entities: Vec<GeneratedEntityReference>,
+    #[serde(default)]
+    pub skipped_recipes: Vec<GenerationSkippedRecipe>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    #[serde(default)]
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GenerateWorldProgressPhase {
+    Queued,
+    LoadingCatalog,
+    LoadingCore,
+    ValidatingProfile,
+    GeneratingRecipes,
+    Saving,
+    Finalizing,
+}
+
+#[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateWorldProgress {
+    pub phase: GenerateWorldProgressPhase,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<usize>,
+}
+
+impl GenerateWorldProgress {
+    pub fn new(phase: GenerateWorldProgressPhase, message: impl Into<String>) -> Self {
+        Self {
+            phase,
+            message: message.into(),
+            current: None,
+            total: None,
+        }
+    }
+
+    pub fn with_position(
+        phase: GenerateWorldProgressPhase,
+        message: impl Into<String>,
+        current: usize,
+        total: usize,
+    ) -> Self {
+        Self {
+            phase,
+            message: message.into(),
+            current: Some(current),
+            total: Some(total),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratedEntityReference {
+    pub def_name: String,
+    pub kind: String,
+    pub recipe_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationSkippedRecipe {
+    pub recipe_id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateWorldRequest {
+    pub profile_id: String,
+    pub seed: String,
+    #[serde(default)]
+    pub save_path: Option<String>,
+    #[serde(default)]
+    pub data_root: Option<String>,
+    #[serde(default)]
+    pub generation_mod_roots: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ActionDefinition {
     #[serde(rename = "actionID")]
     pub action_id: String,
     pub display_name: String,
     #[serde(default)]
     pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
     pub cost: Value,
     pub valid_target_query: TargetQuery,
     #[serde(default)]
@@ -422,6 +1181,34 @@ pub struct ActionDefinition {
     pub knowledge_gate: Option<String>,
     #[serde(default)]
     pub ai_scoring: Option<Value>,
+    #[serde(default)]
+    pub npc_candidate_provider: Option<NpcCandidateProvider>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcCandidateProvider {
+    #[serde(default)]
+    pub sources: Vec<NpcCandidateProviderSource>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcCandidateProviderSource {
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub fixed_def_names: Vec<String>,
+    #[serde(default)]
+    pub all_tags: Vec<String>,
+    #[serde(default)]
+    pub any_tags: Vec<String>,
+    #[serde(default)]
+    pub all_components: Vec<String>,
+    #[serde(default)]
+    pub max_candidates: Option<usize>,
+    #[serde(default)]
+    pub max_weekly_travel_actions: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -475,6 +1262,7 @@ pub struct ActionMenuEntry {
     pub action_id: String,
     pub display_name: String,
     pub category: Option<String>,
+    pub presentation: UiPresentation,
     pub cost: Value,
     pub is_available: bool,
     pub locked_reasons: Vec<LockedReason>,
@@ -519,6 +1307,8 @@ pub struct LoadSummaryView {
     pub templates: Vec<SummaryItemView>,
     pub reactions: Vec<SummaryItemView>,
     pub knowledge: Vec<SummaryItemView>,
+    pub rumor_propagation: Vec<SummaryItemView>,
+    pub aggregate_updates: Vec<SummaryItemView>,
     pub entities: Vec<SummaryItemView>,
     pub actions: Vec<SummaryItemView>,
     pub entity_count: usize,
@@ -532,6 +1322,19 @@ pub struct KnowledgeTopicView {
     pub display_name: String,
     pub is_known: bool,
     pub related_rumor: Option<EntityReferenceView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownRumorView {
+    pub knowledge_id: String,
+    pub display_name: String,
+    pub rumor: EntityReferenceView,
+    pub subject: Option<EntityReferenceView>,
+    pub location: Option<EntityReferenceView>,
+    pub heat: Option<i64>,
+    pub credibility: Option<i64>,
+    pub summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -655,6 +1458,12 @@ pub struct KnowledgeRequest {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RumorPanelRequest {
+    pub actor_def_name: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanPreviewRequest {
     pub actor_def_name: String,
     #[serde(default)]
@@ -680,6 +1489,12 @@ pub struct NpcPlanRequest {
     #[serde(default)]
     pub actor_def_name: Option<String>,
     #[serde(default)]
+    pub active_only: bool,
+    #[serde(default)]
+    pub actor_context: Option<String>,
+    #[serde(default)]
+    pub picks: Vec<PlanPickInput>,
+    #[serde(default)]
     pub show_candidates: bool,
 }
 
@@ -697,6 +1512,53 @@ pub struct ResolveWeekRequest {
     pub actor_def_name: String,
     #[serde(default)]
     pub picks: Vec<PlanPickInput>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ResolveWeekProgressPhase {
+    Queued,
+    ValidatingPlan,
+    SelectingSimulationDetail,
+    PlanningNpcs,
+    ResolvingRound,
+    Finalizing,
+}
+
+#[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveWeekProgress {
+    pub phase: ResolveWeekProgressPhase,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<usize>,
+}
+
+impl ResolveWeekProgress {
+    pub fn new(phase: ResolveWeekProgressPhase, message: impl Into<String>) -> Self {
+        Self {
+            phase,
+            message: message.into(),
+            current: None,
+            total: None,
+        }
+    }
+
+    pub fn with_position(
+        phase: ResolveWeekProgressPhase,
+        message: impl Into<String>,
+        current: usize,
+        total: usize,
+    ) -> Self {
+        Self {
+            phase,
+            message: message.into(),
+            current: Some(current),
+            total: Some(total),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -719,6 +1581,7 @@ impl std::error::Error for ApiErrorView {}
 #[serde(rename_all = "camelCase")]
 pub struct GameSummaryView {
     pub clock: SaveClock,
+    pub calendar: CalendarClockView,
     pub configs: Vec<SummaryItemView>,
     pub components: Vec<SummaryItemView>,
     pub effects: Vec<SummaryItemView>,
@@ -727,6 +1590,8 @@ pub struct GameSummaryView {
     pub templates: Vec<SummaryItemView>,
     pub reactions: Vec<SummaryItemView>,
     pub knowledge: Vec<SummaryItemView>,
+    pub rumor_propagation: Vec<SummaryItemView>,
+    pub aggregate_updates: Vec<SummaryItemView>,
     pub entity_count: usize,
     pub action_count: usize,
     pub playable_actors: Vec<EntityReferenceView>,
@@ -767,6 +1632,539 @@ pub struct KnowledgePanelView {
     pub topics: Vec<KnowledgeTopicView>,
     pub known_count: usize,
     pub unknown_count: usize,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorPanelView {
+    pub actor: EntityReferenceView,
+    pub known_rumors: Vec<KnownRumorView>,
+    pub known_count: usize,
+    pub unknown_count: usize,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiEntityLinkView {
+    pub def_name: String,
+    pub display_name: String,
+    pub kind: String,
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiPresentation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_priority: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tagline: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub details: Vec<String>,
+}
+
+impl UiPresentation {
+    fn is_empty(&self) -> bool {
+        self.tone.is_none()
+            && self.icon.is_none()
+            && self.short_label.is_none()
+            && self.category_label.is_none()
+            && self.sort_priority.is_none()
+            && self.page_subtitle.is_none()
+            && self.tagline.is_none()
+            && self.details.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiTone {
+    Neutral,
+    Good,
+    Warning,
+    Bad,
+    Story,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceChipView {
+    pub id: String,
+    pub label: String,
+    pub value: String,
+    pub tone: UiTone,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeChipView {
+    pub id: String,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delta: Option<String>,
+    pub tone: UiTone,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionSignalView {
+    pub id: String,
+    pub label: String,
+    pub value: i64,
+    pub display_value: String,
+    pub kind: String,
+    pub tone: String,
+    pub token: UiTokenView,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiActionCardView {
+    pub action_id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    pub target: UiEntityLinkView,
+    pub cost: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    pub is_available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked_reason: Option<String>,
+    pub planned_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recommendation_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signals: Vec<ActionSignalView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalHookView {
+    pub id: String,
+    pub title: String,
+    pub summary: String,
+    pub kind: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+    pub priority: i64,
+    pub links: Vec<UiEntityLinkView>,
+    pub actions: Vec<UiActionCardView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<GoalDeadlineView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consequence: Option<GoalConsequenceView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDeadlineView {
+    pub due_week: u64,
+    pub weeks_remaining: i64,
+    pub label: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalConsequenceView {
+    pub summary: String,
+    pub timing_label: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TodayViewRequest {
+    pub actor_def_name: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityBoardViewRequest {
+    pub actor_def_name: String,
+    #[serde(default)]
+    pub picks: Vec<PlanPickInput>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityPageViewRequest {
+    pub actor_def_name: String,
+    pub entity_def_name: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekPlanViewRequest {
+    pub actor_def_name: String,
+    #[serde(default)]
+    pub picks: Vec<PlanPickInput>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoryFeedViewRequest {
+    pub actor_def_name: String,
+    #[serde(default)]
+    pub cursor: Option<String>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerDirectoryViewRequest {
+    pub actor_def_name: String,
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub filter: String,
+    #[serde(default)]
+    pub cursor: Option<String>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryFacetView {
+    pub id: String,
+    pub label: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerDirectoryView {
+    pub actor: UiEntityLinkView,
+    pub filter: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    pub entries: Vec<EntityDirectoryEntryView>,
+    pub total_count: usize,
+    pub has_more: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub facets: Vec<DirectoryFacetView>,
+    pub spotlight: Vec<EntityDirectoryEntryView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TodaySceneView {
+    pub title: String,
+    pub body: Vec<String>,
+    pub links: Vec<UiEntityLinkView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TodayView {
+    pub actor: UiEntityLinkView,
+    pub clock: SaveClock,
+    pub calendar: CalendarClockView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<UiEntityLinkView>,
+    pub resources: Vec<ResourceChipView>,
+    pub scene: TodaySceneView,
+    pub goals: Vec<GoalHookView>,
+    pub choices: Vec<UiActionCardView>,
+    pub recent_changes: Vec<ChangeChipView>,
+    pub suggestions: Vec<UiActionCardView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiBudgetView {
+    pub total: u64,
+    pub used: u64,
+    pub remaining: i64,
+    pub is_valid: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiErrorView {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityCategoryView {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+    pub actions: Vec<UiActionCardView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityBoardView {
+    pub actor: UiEntityLinkView,
+    pub calendar: CalendarClockView,
+    pub budget: UiBudgetView,
+    pub goals: Vec<GoalHookView>,
+    pub categories: Vec<ActivityCategoryView>,
+    pub suggested: Vec<UiActionCardView>,
+    pub errors: Vec<UiErrorView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiTokenView {
+    pub id: String,
+    pub label: String,
+    pub tone: String,
+    pub color: String,
+    pub icon: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiTokenDefinition {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub tone: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityPageHeaderView {
+    pub entity: UiEntityLinkView,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "UiPresentation::is_empty")]
+    pub presentation: UiPresentation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<UiEntityLinkView>,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelValueView {
+    pub label: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelationshipSummaryView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub familiarity: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub respect: Option<i64>,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatSignalView {
+    pub id: String,
+    pub label: String,
+    pub value: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    pub tone: String,
+    pub token: UiTokenView,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraitSignalView {
+    pub id: String,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    pub tone: String,
+    pub token: UiTokenView,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelationshipSignalView {
+    pub id: String,
+    pub label: String,
+    pub value: i64,
+    pub direction: String,
+    pub tone: String,
+    pub token: UiTokenView,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityActionGroupView {
+    pub id: String,
+    pub title: String,
+    pub summary: String,
+    pub tone: String,
+    pub actions: Vec<UiActionCardView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonPageSectionView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relationship: Option<RelationshipSummaryView>,
+    pub known_facts: Vec<LabelValueView>,
+    pub memories: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_situation: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacePageSectionView {
+    pub people_here: Vec<UiEntityLinkView>,
+    pub activities: Vec<UiActionCardView>,
+    pub local_hooks: Vec<String>,
+    pub connected_places: Vec<UiEntityLinkView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RumorPageSectionView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heat: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credibility: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subject: Option<UiEntityLinkView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<UiEntityLinkView>,
+    pub recent_spread: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupPageSectionView {
+    pub members: Vec<UiEntityLinkView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_focus: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubjectPageSectionView {
+    pub progress: Vec<LabelValueView>,
+    pub related_people: Vec<UiEntityLinkView>,
+    pub study_actions: Vec<UiActionCardView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenericPageSectionView {
+    pub facts: Vec<LabelValueView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityPageView {
+    pub page_kind: String,
+    pub header: EntityPageHeaderView,
+    pub summary: Vec<String>,
+    pub primary_actions: Vec<UiActionCardView>,
+    pub action_groups: Vec<EntityActionGroupView>,
+    pub stats: Vec<StatSignalView>,
+    pub traits: Vec<TraitSignalView>,
+    pub relationship_signals: Vec<RelationshipSignalView>,
+    pub goals: Vec<GoalHookView>,
+    pub actions: Vec<UiActionCardView>,
+    pub related: Vec<UiEntityLinkView>,
+    pub debug_available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub person: Option<PersonPageSectionView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<PlacePageSectionView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rumor: Option<RumorPageSectionView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<GroupPageSectionView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subject: Option<SubjectPageSectionView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generic: Option<GenericPageSectionView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekPlanSlotView {
+    pub slot: usize,
+    pub title: String,
+    pub target: UiEntityLinkView,
+    pub cost: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_consequence: Option<String>,
+    pub travel: Vec<UiEntityLinkView>,
+    pub is_valid: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekPlanView {
+    pub actor: UiEntityLinkView,
+    pub calendar: CalendarClockView,
+    pub budget: UiBudgetView,
+    pub slots: Vec<WeekPlanSlotView>,
+    pub errors: Vec<UiErrorView>,
+    pub can_resolve: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoryFeedItemView {
+    pub id: String,
+    pub title: String,
+    pub body: Vec<String>,
+    pub links: Vec<UiEntityLinkView>,
+    pub changes: Vec<ChangeChipView>,
+    pub actions: Vec<UiActionCardView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoryFeedView {
+    pub actor: UiEntityLinkView,
+    pub calendar: CalendarClockView,
+    pub items: Vec<StoryFeedItemView>,
+    pub goals: Vec<GoalHookView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -812,6 +2210,36 @@ pub struct NpcPlanReportView {
     pub plan: WeeklyPlanReportView,
     pub selected_candidate_scores: Vec<NpcPlanSelection>,
     pub considered_candidate_count: Option<usize>,
+    pub provider_diagnostics: Vec<NpcCandidateProviderDiagnostic>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimulationDetailReport {
+    pub player: EntityReferenceView,
+    pub npc_count: usize,
+    pub planned_npc_count: usize,
+    pub tier_counts: IndexMap<String, usize>,
+    pub assignments: Vec<SimulationDetailAssignment>,
+    pub estimated_candidate_workload: usize,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimulationDetailAssignment {
+    pub actor: EntityReferenceView,
+    pub tier: u8,
+    pub is_planned: bool,
+    pub score: i64,
+    pub reasons: Vec<SimulationDetailReason>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimulationDetailReason {
+    pub code: String,
+    pub message: String,
+    pub score: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -831,15 +2259,29 @@ pub struct PlanResolutionReportView {
 #[serde(rename_all = "camelCase")]
 pub struct WeekResolutionReportView {
     pub schedule: WeeklyScheduleReportView,
+    pub simulation_detail: SimulationDetailReport,
     pub rounds: Vec<RoundResolutionReportView>,
+    pub command_count: usize,
+    pub event_count: usize,
+    pub reaction_count: usize,
+    pub rumor_spread_count: usize,
+    pub aggregate_update_count: usize,
+    pub goal_deadline_count: usize,
+    pub change_count: usize,
+    pub output_request_count: usize,
+    pub rendered_text_count: usize,
     pub commands: Vec<Command>,
     pub event_log: EventLogView,
     pub reactions: Vec<ReactionRecord>,
+    pub rumor_spreads: Vec<RumorSpreadRecord>,
+    pub aggregate_updates: Vec<AggregateUpdateRecord>,
+    pub goal_deadlines: Vec<GoalDeadlineResolutionReportView>,
     pub changes: Vec<StateChange>,
     pub output_requests: Vec<OutputRequest>,
     pub rendered_text_log: RenderedTextLogView,
     pub errors: Vec<ApiErrorView>,
     pub final_clock: SaveClock,
+    pub final_calendar: CalendarClockView,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -849,6 +2291,7 @@ pub struct WeeklyScheduleReportView {
     pub npc_plans: Vec<NpcPlanReportView>,
     pub actor_plans: Vec<ScheduledActorPlanReportView>,
     pub round_count: usize,
+    pub simulation_detail: SimulationDetailReport,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -869,9 +2312,29 @@ pub struct RoundResolutionReportView {
     pub commands: Vec<Command>,
     pub event_log: EventLogView,
     pub reactions: Vec<ReactionRecord>,
+    pub rumor_spreads: Vec<RumorSpreadRecord>,
+    pub aggregate_updates: Vec<AggregateUpdateRecord>,
     pub changes: Vec<StateChange>,
     pub output_requests: Vec<OutputRequest>,
     pub rendered_text_log: RenderedTextLogView,
+    pub errors: Vec<ApiErrorView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDeadlineResolutionReportView {
+    pub goal_id: String,
+    pub actor_def_name: String,
+    pub title: String,
+    pub due_week: u64,
+    pub status: String,
+    pub message: String,
+    pub summary: String,
+    pub commands: Vec<Command>,
+    pub events: Vec<EventRecord>,
+    pub changes: Vec<StateChange>,
+    pub output_requests: Vec<OutputRequest>,
+    pub rendered_text: Vec<RenderedText>,
     pub errors: Vec<ApiErrorView>,
 }
 
@@ -909,11 +2372,54 @@ pub struct SaveClock {
     pub week: u64,
 }
 
+#[derive(Debug, Clone, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameDateView {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub weekday: String,
+    pub month_name: String,
+    pub short_month: String,
+    pub label: String,
+    pub long_label: String,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarClockView {
+    pub tick: u64,
+    pub week: u64,
+    pub week_number: u64,
+    pub week_label: String,
+    pub date: GameDateView,
+    pub range_start: GameDateView,
+    pub range_end: GameDateView,
+    pub date_label: String,
+    pub date_range_label: String,
+    pub term_label: String,
+    pub season_label: String,
+    pub school_year_label: String,
+    pub days_per_turn: u64,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveModSaveEntry {
     pub mod_id: String,
     pub version: String,
+}
+
+#[derive(Debug, Clone, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalRuntimeState {
+    #[serde(rename = "goalID")]
+    pub goal_id: String,
+    pub actor_def_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed_at_week: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consequence_applied_at_week: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -924,6 +2430,8 @@ pub struct SaveData {
     pub clock: SaveClock,
     pub active_mods: Vec<ActiveModSaveEntry>,
     pub entities: Vec<RuntimeEntity>,
+    #[serde(default)]
+    pub goal_states: Vec<GoalRuntimeState>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -933,8 +2441,17 @@ pub struct SaveSummaryView {
     pub save_version: u32,
     pub engine_version: String,
     pub clock: SaveClock,
+    pub calendar: CalendarClockView,
     pub active_mods: Vec<ActiveModSaveEntry>,
     pub entity_count: usize,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratedWorldResultView {
+    pub summary: GameSummaryView,
+    pub save_summary: SaveSummaryView,
+    pub report: GenerationReport,
 }
 
 #[derive(Debug, Clone)]
@@ -944,6 +2461,18 @@ struct TravelRules {
     hierarchy_rules: Vec<HierarchyTravelRule>,
     max_path_edges: usize,
     policies: IndexMap<String, TravelPolicyMode>,
+}
+
+#[derive(Debug, Clone)]
+struct CalendarConfig {
+    start_year: i32,
+    start_month: u32,
+    start_day: u32,
+    days_per_turn: u64,
+    start_week_number: u64,
+    term_label: String,
+    season_label: String,
+    school_year_label: String,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -994,7 +2523,11 @@ struct NpcCandidate {
     target_def_name: String,
     target_name: String,
     score: i64,
+    action_weekly_cost: u64,
+    travel_weekly_cost: u64,
     total_weekly_cost: u64,
+    travel: Option<TravelEstimate>,
+    next_travel_node: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1007,12 +2540,58 @@ struct NpcAiScoring {
 }
 
 #[derive(Debug, Clone)]
+struct SimulationDetailRules {
+    small_world_full_planning_npc_limit: usize,
+    active_npc_limit: usize,
+    focus_npc_limit: usize,
+    scores: SimulationDetailScores,
+    relationship_fields: Vec<String>,
+    player_relationship_minimum: i64,
+    high_relationship_minimum: i64,
+    story_tags: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct SimulationDetailScores {
+    forced: i64,
+    player_pick_target: i64,
+    minimum_tier: i64,
+    same_location: i64,
+    player_relationship: i64,
+    high_relationship: i64,
+    story_tag: i64,
+    club_overlap: i64,
+    fallback: i64,
+}
+
+#[derive(Debug, Clone)]
+struct SimulationDetailCandidate {
+    actor_def_name: String,
+    minimum_tier: u8,
+    forced_planned: bool,
+    forced_focus: bool,
+    score: i64,
+    estimated_candidate_workload: usize,
+    reasons: Vec<SimulationDetailReason>,
+}
+
+#[derive(Debug, Clone)]
 struct NpcActorFieldScore {
     component: String,
     field: String,
     min: Option<i64>,
     max: Option<i64>,
     score: i64,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum NpcCandidateProviderSourceKind {
+    SelfTarget,
+    FixedDefNames,
+    ByTags,
+    SameLocation,
+    RelationshipTargets,
+    NearbyTravel,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1029,6 +2608,8 @@ pub struct NpcWeeklyPlan {
     pub plan: WeeklyPlan,
     pub considered_candidate_count: usize,
     pub selected_candidate_scores: Vec<NpcPlanSelection>,
+    #[serde(default)]
+    pub provider_diagnostics: Vec<NpcCandidateProviderDiagnostic>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1040,6 +2621,14 @@ pub struct NpcPlanSelection {
     pub target_name: String,
     pub score: i64,
     pub total_weekly_cost: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcCandidateProviderDiagnostic {
+    pub action_id: String,
+    pub source: String,
+    pub candidate_count: usize,
 }
 
 #[derive(Debug, Error)]
@@ -1108,6 +2697,7 @@ pub struct WeeklySchedule {
     pub npc_plans: Vec<NpcWeeklyPlan>,
     pub actor_plans: Vec<ScheduledActorPlan>,
     pub round_count: usize,
+    pub simulation_detail_report: SimulationDetailReport,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1148,6 +2738,9 @@ pub struct WeekResolution {
     pub commands: Vec<Command>,
     pub events: Vec<EventRecord>,
     pub reactions: Vec<ReactionRecord>,
+    pub rumor_spreads: Vec<RumorSpreadRecord>,
+    pub aggregate_updates: Vec<AggregateUpdateRecord>,
+    pub goal_deadlines: Vec<GoalDeadlineResolution>,
     pub changes: Vec<StateChange>,
     pub output_requests: Vec<OutputRequest>,
     pub rendered_text: Vec<RenderedText>,
@@ -1162,6 +2755,26 @@ pub struct RoundResolution {
     pub commands: Vec<Command>,
     pub events: Vec<EventRecord>,
     pub reactions: Vec<ReactionRecord>,
+    pub rumor_spreads: Vec<RumorSpreadRecord>,
+    pub aggregate_updates: Vec<AggregateUpdateRecord>,
+    pub changes: Vec<StateChange>,
+    pub output_requests: Vec<OutputRequest>,
+    pub rendered_text: Vec<RenderedText>,
+    pub errors: Vec<ResolutionError>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalDeadlineResolution {
+    pub goal_id: String,
+    pub actor_def_name: String,
+    pub title: String,
+    pub due_week: u64,
+    pub status: String,
+    pub message: String,
+    pub summary: String,
+    pub commands: Vec<Command>,
+    pub events: Vec<EventRecord>,
     pub changes: Vec<StateChange>,
     pub output_requests: Vec<OutputRequest>,
     pub rendered_text: Vec<RenderedText>,
@@ -1277,11 +2890,93 @@ pub struct ReactionRecord {
     pub errors: Vec<ResolutionError>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct RumorSpreadRecord {
+    pub sequence: usize,
+    pub round: usize,
+    pub rule_id: String,
+    pub event_sequence: Option<usize>,
+    pub rumor: Option<String>,
+    pub knowledge_id: Option<String>,
+    pub source: Option<String>,
+    pub recipient: Option<String>,
+    pub location: Option<String>,
+    pub score: i64,
+    pub reasons: Vec<RumorSpreadReason>,
+    pub changes: Vec<StateChange>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct RumorSpreadReason {
+    pub code: String,
+    pub message: String,
+    pub score: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AggregateUpdateRecord {
+    pub sequence: usize,
+    pub timing: AggregateUpdateTiming,
+    pub rule_id: String,
+    pub target: String,
+    pub target_tier: Option<u8>,
+    pub changes: Vec<StateChange>,
+    pub events: Vec<AggregateEventRecord>,
+    pub message: String,
+    pub reasons: Vec<AggregateUpdateReason>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AggregateEventRecord {
+    pub event_type: String,
+    pub source: String,
+    pub target: String,
+    pub location: String,
+    pub tags: Vec<String>,
+    pub payload: Value,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AggregateUpdateReason {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AggregateUpdateTiming {
+    WeeklyEnd,
+}
+
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReactionTiming {
     SameRoundPost,
     NextRoundStart,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum RumorPropagationTiming {
+    Event,
+    WeeklyEnd,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum RumorRecipientScope {
+    SameLocation,
+    RelationshipTargets,
+    Clubmates,
+    RumorSubject,
+    RumorLocationChildren,
+    AllNamedActors,
+}
+
+#[derive(Debug, Clone)]
+struct RumorRecipientCandidate {
+    recipient_def_name: String,
+    score: i64,
+    reasons: Vec<RumorSpreadReason>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1610,6 +3305,12 @@ pub struct World {
     pub component_index: IndexMap<String, Vec<EntityId>>,
     pub tag_index: IndexMap<String, Vec<EntityId>>,
     pub location_children_index: IndexMap<String, Vec<EntityId>>,
+    #[serde(skip)]
+    pub relationship_index: IndexMap<String, EntityId>,
+    #[serde(skip)]
+    pub relationship_source_index: IndexMap<String, Vec<EntityId>>,
+    #[serde(skip)]
+    pub relationship_target_index: IndexMap<String, Vec<EntityId>>,
 }
 
 impl World {
@@ -1618,29 +3319,7 @@ impl World {
 
         for (index, definition) in entity_definitions.values().enumerate() {
             let id = EntityId(index as u64 + 1);
-            world.def_name_index.insert(definition.def_name.clone(), id);
-
-            for component_name in definition.components.keys() {
-                world
-                    .component_index
-                    .entry(component_name.clone())
-                    .or_default()
-                    .push(id);
-            }
-
-            for tag in tag_values(&definition.components) {
-                world.tag_index.entry(tag.to_owned()).or_default().push(id);
-            }
-
-            if let Some(parent_id) = location_parent_id(definition) {
-                world
-                    .location_children_index
-                    .entry(parent_id.to_owned())
-                    .or_default()
-                    .push(id);
-            }
-
-            world.entities.push(RuntimeEntity {
+            world.push_runtime_entity(RuntimeEntity {
                 id,
                 def_name: definition.def_name.clone(),
                 components: definition.components.clone(),
@@ -1687,11 +3366,81 @@ impl World {
             .unwrap_or(&[])
     }
 
+    pub fn relationships_from(&self, source_def_name: &str) -> &[EntityId] {
+        self.relationship_source_index
+            .get(source_def_name)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    pub fn relationships_to(&self, target_def_name: &str) -> &[EntityId] {
+        self.relationship_target_index
+            .get(target_def_name)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    fn push_runtime_entity(&mut self, entity: RuntimeEntity) {
+        let id = entity.id;
+        let def_name = entity.def_name.clone();
+        let component_names = entity.components.keys().cloned().collect::<Vec<_>>();
+        let tags = tag_values(&entity.components)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let parent_id = location_parent_id_from_components(&entity.components).map(str::to_owned);
+        let relationship_pair = relationship_pair_from_components(&entity.components)
+            .map(|(source, target)| (source.to_owned(), target.to_owned()));
+        let relationship_key = relationship_pair
+            .as_ref()
+            .map(|(source, target)| relationship_pair_key(source, target));
+
+        self.entities.push(entity);
+        self.def_name_index.insert(def_name, id);
+
+        for component_name in component_names {
+            self.component_index
+                .entry(component_name)
+                .or_default()
+                .push(id);
+        }
+
+        for tag in tags {
+            self.tag_index.entry(tag).or_default().push(id);
+        }
+
+        if let Some(parent_id) = parent_id {
+            self.location_children_index
+                .entry(parent_id)
+                .or_default()
+                .push(id);
+        }
+
+        if let Some(relationship_key) = relationship_key {
+            self.relationship_index
+                .entry(relationship_key)
+                .or_insert(id);
+        }
+        if let Some((source_def_name, target_def_name)) = relationship_pair {
+            self.relationship_source_index
+                .entry(source_def_name)
+                .or_default()
+                .push(id);
+            self.relationship_target_index
+                .entry(target_def_name)
+                .or_default()
+                .push(id);
+        }
+    }
+
     pub fn rebuild_indexes(&mut self) {
         self.def_name_index.clear();
         self.component_index.clear();
         self.tag_index.clear();
         self.location_children_index.clear();
+        self.relationship_index.clear();
+        self.relationship_source_index.clear();
+        self.relationship_target_index.clear();
 
         for entity in &self.entities {
             self.def_name_index
@@ -1714,6 +3463,22 @@ impl World {
             if let Some(parent_id) = location_parent_id_from_components(&entity.components) {
                 self.location_children_index
                     .entry(parent_id.to_owned())
+                    .or_default()
+                    .push(entity.id);
+            }
+
+            if let Some((source_def_name, target_def_name)) =
+                relationship_pair_from_components(&entity.components)
+            {
+                self.relationship_index
+                    .entry(relationship_pair_key(source_def_name, target_def_name))
+                    .or_insert(entity.id);
+                self.relationship_source_index
+                    .entry(source_def_name.to_owned())
+                    .or_default()
+                    .push(entity.id);
+                self.relationship_target_index
+                    .entry(target_def_name.to_owned())
                     .or_default()
                     .push(entity.id);
             }
@@ -1785,13 +3550,67 @@ pub struct LoadedGame {
     pub templates: IndexMap<String, TemplateDefinition>,
     pub reaction_definitions: IndexMap<String, ReactionDefinition>,
     pub knowledge_definitions: IndexMap<String, KnowledgeTopicDefinition>,
+    pub goal_definitions: IndexMap<String, GoalDefinition>,
+    pub rumor_propagation_rules: IndexMap<String, RumorPropagationRuleDefinition>,
+    pub aggregate_update_rules: IndexMap<String, AggregateUpdateRuleDefinition>,
     pub entity_definitions: IndexMap<String, EntityDefinition>,
     pub actions: IndexMap<String, ActionDefinition>,
     pub world: World,
     pub clock: SaveClock,
+    #[serde(default)]
+    pub goal_states: Vec<GoalRuntimeState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation_report: Option<GenerationReport>,
+}
+
+#[derive(Clone, Copy)]
+enum DirectoryScreenKind {
+    People,
+    Map,
 }
 
 impl LoadedGame {
+    pub fn calendar_clock_view(&self) -> CalendarClockView {
+        self.calendar_clock_view_for(self.clock)
+    }
+
+    pub fn calendar_clock_view_for(&self, clock: SaveClock) -> CalendarClockView {
+        let config = calendar_config_from_configs(&self.configs)
+            .unwrap_or_else(|_| default_calendar_config());
+        calendar_clock_view(clock, &config)
+    }
+
+    fn ui_token_view(
+        &self,
+        id: &str,
+        fallback_label: &str,
+        fallback_tone: &str,
+        fallback_color: &str,
+        fallback_icon: &str,
+    ) -> UiTokenView {
+        let definitions = ui_token_definitions_from_configs(&self.configs).unwrap_or_default();
+        let definition = definitions.get(id);
+        UiTokenView {
+            id: id.to_owned(),
+            label: definition
+                .and_then(|token| token.label.clone())
+                .unwrap_or_else(|| fallback_label.to_owned()),
+            tone: definition
+                .and_then(|token| token.tone.clone())
+                .unwrap_or_else(|| fallback_tone.to_owned()),
+            color: definition
+                .and_then(|token| token.color.clone())
+                .unwrap_or_else(|| fallback_color.to_owned()),
+            icon: definition
+                .and_then(|token| token.icon.clone())
+                .unwrap_or_else(|| fallback_icon.to_owned()),
+        }
+    }
+
+    pub fn generation_report_view(&self) -> Option<GenerationReport> {
+        self.generation_report.clone()
+    }
+
     pub fn to_save_data(&self) -> SaveData {
         SaveData {
             save_version: CURRENT_SAVE_VERSION,
@@ -1802,6 +3621,7 @@ impl LoadedGame {
                 version: env!("CARGO_PKG_VERSION").to_owned(),
             }],
             entities: self.world.entities.clone(),
+            goal_states: self.goal_states.clone(),
         }
     }
 
@@ -1812,6 +3632,7 @@ impl LoadedGame {
             save_version: save.save_version,
             engine_version: save.engine_version,
             clock: save.clock,
+            calendar: self.calendar_clock_view_for(save.clock),
             active_mods: save.active_mods,
             entity_count: save.entities.len(),
         }
@@ -1831,6 +3652,8 @@ impl LoadedGame {
         validate_saved_entities(&save.entities)?;
 
         base_game.clock = save.clock;
+        base_game.goal_states = save.goal_states;
+        base_game.generation_report = None;
         base_game.world = World {
             entities: save.entities,
             ..World::default()
@@ -1906,6 +3729,22 @@ impl LoadedGame {
                     display_name: knowledge.display_name.clone(),
                 })
                 .collect(),
+            rumor_propagation: self
+                .rumor_propagation_rules
+                .values()
+                .map(|rule| SummaryItemView {
+                    id: rule.rule_id.clone(),
+                    display_name: rule.display_name.clone(),
+                })
+                .collect(),
+            aggregate_updates: self
+                .aggregate_update_rules
+                .values()
+                .map(|rule| SummaryItemView {
+                    id: rule.rule_id.clone(),
+                    display_name: rule.display_name.clone(),
+                })
+                .collect(),
             entities: self
                 .world
                 .entities
@@ -1940,6 +3779,7 @@ impl LoadedGame {
 
         GameSummaryView {
             clock: self.clock,
+            calendar: self.calendar_clock_view(),
             configs: summary.configs,
             components: summary.components,
             effects: summary.effects,
@@ -1948,6 +3788,8 @@ impl LoadedGame {
             templates: summary.templates,
             reactions: summary.reactions,
             knowledge: summary.knowledge,
+            rumor_propagation: summary.rumor_propagation,
+            aggregate_updates: summary.aggregate_updates,
             entity_count: summary.entity_count,
             action_count: summary.action_count,
             playable_actors,
@@ -2049,6 +3891,99 @@ impl LoadedGame {
         })
     }
 
+    pub fn api_people_directory_view(
+        &self,
+        request: PlayerDirectoryViewRequest,
+    ) -> std::result::Result<PlayerDirectoryView, ApiErrorView> {
+        self.api_player_directory_view(request, DirectoryScreenKind::People)
+    }
+
+    pub fn api_map_directory_view(
+        &self,
+        request: PlayerDirectoryViewRequest,
+    ) -> std::result::Result<PlayerDirectoryView, ApiErrorView> {
+        self.api_player_directory_view(request, DirectoryScreenKind::Map)
+    }
+
+    fn api_player_directory_view(
+        &self,
+        request: PlayerDirectoryViewRequest,
+        screen_kind: DirectoryScreenKind,
+    ) -> std::result::Result<PlayerDirectoryView, ApiErrorView> {
+        self.ensure_ui_actor(&request.actor_def_name)?;
+        let filter = normalized_directory_filter(&request.filter, screen_kind);
+        let query = request
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        let normalized_query = query.as_deref().unwrap_or("").to_ascii_lowercase();
+        let has_query = !normalized_query.is_empty();
+        let limit = request.limit.unwrap_or(12).clamp(1, 50);
+        let offset = request
+            .cursor
+            .as_deref()
+            .and_then(|cursor| cursor.parse::<usize>().ok())
+            .unwrap_or(0);
+
+        let candidates = self
+            .world
+            .entities
+            .iter()
+            .filter(|entity| !self.is_entity_hidden_from(&entity.def_name, &request.actor_def_name))
+            .map(|entity| self.entity_directory_entry_view(&entity.def_name))
+            .filter(|entry| self.directory_entry_matches_screen(entry, screen_kind))
+            .filter(|entry| directory_search_matches(entry, &normalized_query))
+            .collect::<Vec<_>>();
+
+        let facets = self.directory_facets_for(&candidates, screen_kind);
+        let mut ranked = candidates
+            .into_iter()
+            .filter(|entry| {
+                has_query || self.directory_entry_matches_filter(entry, screen_kind, &filter)
+            })
+            .map(|entry| {
+                let rank = self.directory_entry_rank(
+                    &request.actor_def_name,
+                    &entry,
+                    screen_kind,
+                    &filter,
+                    &normalized_query,
+                );
+                (rank, entry.entity.display_name.clone(), entry)
+            })
+            .collect::<Vec<_>>();
+        ranked.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+
+        let total_count = ranked.len();
+        let spotlight = ranked
+            .iter()
+            .take(6)
+            .map(|(_, _, entry)| entry.clone())
+            .collect::<Vec<_>>();
+        let entries = ranked
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|(_, _, entry)| entry)
+            .collect::<Vec<_>>();
+        let next_offset = offset.saturating_add(entries.len());
+        let has_more = next_offset < total_count;
+
+        Ok(PlayerDirectoryView {
+            actor: self.ui_entity_link_view(&request.actor_def_name),
+            filter,
+            query,
+            entries,
+            total_count,
+            has_more,
+            next_cursor: has_more.then(|| next_offset.to_string()),
+            facets,
+            spotlight,
+        })
+    }
+
     pub fn api_action_menu(
         &self,
         request: ActionMenuRequest,
@@ -2089,6 +4024,557 @@ impl LoadedGame {
         })
     }
 
+    pub fn api_rumors(
+        &self,
+        request: RumorPanelRequest,
+    ) -> std::result::Result<RumorPanelView, ApiErrorView> {
+        if self.world.entity_for_def(&request.actor_def_name).is_none() {
+            return Err(api_error(
+                "unknown_actor",
+                format!("unknown actor `{}`", request.actor_def_name),
+                serde_json::json!({ "actorDefName": request.actor_def_name }),
+            ));
+        }
+
+        let mut known_rumors = Vec::new();
+        let mut unknown_count = 0;
+        for topic in self.knowledge_definitions.values() {
+            let Some(rumor_def_name) = topic.related_rumor.as_deref() else {
+                continue;
+            };
+            if !self
+                .actor_knows_topic(&request.actor_def_name, &topic.knowledge_id)
+                .map_err(api_error_from_anyhow)?
+            {
+                unknown_count += 1;
+                continue;
+            }
+            if let Some(view) = self.known_rumor_view(topic, rumor_def_name) {
+                known_rumors.push(view);
+            }
+        }
+
+        Ok(RumorPanelView {
+            actor: self.entity_reference_view(&request.actor_def_name),
+            known_count: known_rumors.len(),
+            unknown_count,
+            known_rumors,
+        })
+    }
+
+    pub fn api_today_view(
+        &self,
+        request: TodayViewRequest,
+    ) -> std::result::Result<TodayView, ApiErrorView> {
+        self.ensure_ui_actor(&request.actor_def_name)?;
+
+        let location = self.parent_location_ui_link_for(&request.actor_def_name);
+        let known_rumors = self.known_rumor_summaries_for_actor(&request.actor_def_name)?;
+        let mut links = Vec::new();
+        if let Some(location) = &location {
+            links.push(location.clone());
+        }
+        for rumor in known_rumors.iter().take(2) {
+            push_unique_ui_link(&mut links, self.ui_link_from_reference(&rumor.rumor));
+            if let Some(subject) = &rumor.subject {
+                push_unique_ui_link(&mut links, self.ui_link_from_reference(subject));
+            }
+            if let Some(location) = &rumor.location {
+                push_unique_ui_link(&mut links, self.ui_link_from_reference(location));
+            }
+        }
+
+        let place_name = location
+            .as_ref()
+            .map(|location| location.display_name.clone())
+            .unwrap_or_else(|| "your world".to_owned());
+        let mut body = vec![format!(
+            "You are at {place_name}. Choose how to spend the next part of your life."
+        )];
+        if let Some(rumor) = known_rumors.first() {
+            let rumor_line = rumor
+                .summary
+                .clone()
+                .unwrap_or_else(|| format!("People are talking about {}.", rumor.display_name));
+            body.push(rumor_line);
+        } else {
+            body.push("No major story hook is demanding attention yet.".to_owned());
+        }
+
+        let targets = self.ui_priority_targets(&request.actor_def_name, 12);
+        let action_cards =
+            self.ui_action_cards_for_targets(&request.actor_def_name, &targets, &[], true, 8)?;
+        let choices = action_cards.iter().take(4).cloned().collect();
+        let suggestions = action_cards.into_iter().skip(4).take(4).collect();
+        let goals = self.ui_goal_hooks_for_actor(&request.actor_def_name, &[], None, 4)?;
+
+        Ok(TodayView {
+            actor: self.ui_entity_link_view(&request.actor_def_name),
+            clock: self.clock,
+            calendar: self.calendar_clock_view(),
+            location,
+            resources: self.ui_resource_chips_for_actor(&request.actor_def_name),
+            scene: TodaySceneView {
+                title: format!("Today at {place_name}"),
+                body,
+                links,
+            },
+            goals,
+            choices,
+            recent_changes: Vec::new(),
+            suggestions,
+        })
+    }
+
+    pub fn api_activity_board_view(
+        &self,
+        request: ActivityBoardViewRequest,
+    ) -> std::result::Result<ActivityBoardView, ApiErrorView> {
+        self.ensure_ui_actor(&request.actor_def_name)?;
+        let validation_game =
+            self.validation_game_after_plan_prefix(&request.actor_def_name, &request.picks);
+        let plan = validation_game.build_weekly_plan(&request.actor_def_name, &request.picks);
+        let targets = validation_game.ui_priority_targets(&request.actor_def_name, 60);
+        let actions = validation_game.ui_action_cards_for_targets(
+            &request.actor_def_name,
+            &targets,
+            &request.picks,
+            false,
+            120,
+        )?;
+
+        let mut grouped: IndexMap<String, ActivityCategoryView> = IndexMap::new();
+        for action in actions {
+            let category_label = action
+                .presentation
+                .category_label
+                .clone()
+                .or_else(|| action.category.clone())
+                .unwrap_or_else(|| "Life".to_owned());
+            let id = category_label.to_ascii_lowercase().replace(' ', "-");
+            let presentation = UiPresentation {
+                tone: action.presentation.tone.clone(),
+                icon: action.presentation.icon.clone(),
+                short_label: action.presentation.short_label.clone(),
+                category_label: Some(category_label.clone()),
+                sort_priority: action.presentation.sort_priority,
+                page_subtitle: None,
+                tagline: None,
+                details: Vec::new(),
+            };
+            grouped
+                .entry(id.clone())
+                .or_insert_with(|| ActivityCategoryView {
+                    id,
+                    label: category_label,
+                    presentation,
+                    actions: Vec::new(),
+                })
+                .actions
+                .push(action);
+        }
+
+        let mut categories = grouped.into_values().collect::<Vec<_>>();
+        categories.sort_by(|left, right| {
+            right
+                .presentation
+                .sort_priority
+                .unwrap_or_default()
+                .cmp(&left.presentation.sort_priority.unwrap_or_default())
+                .then_with(|| left.label.cmp(&right.label))
+        });
+        let suggested = categories
+            .iter()
+            .flat_map(|category| category.actions.iter())
+            .filter(|action| action.is_available)
+            .take(5)
+            .cloned()
+            .collect();
+        let goals = validation_game.ui_goal_hooks_for_actor(
+            &request.actor_def_name,
+            &request.picks,
+            None,
+            6,
+        )?;
+
+        Ok(ActivityBoardView {
+            actor: self.ui_entity_link_view(&request.actor_def_name),
+            calendar: self.calendar_clock_view(),
+            budget: UiBudgetView {
+                total: plan.budget,
+                used: plan.used,
+                remaining: plan.remaining,
+                is_valid: plan.is_valid,
+            },
+            goals,
+            categories,
+            suggested,
+            errors: plan
+                .errors
+                .iter()
+                .map(api_error_from_plan_validation)
+                .map(|error| UiErrorView {
+                    code: error.code,
+                    message: friendly_api_message(&error.message),
+                })
+                .collect(),
+        })
+    }
+
+    pub fn api_entity_page_view(
+        &self,
+        request: EntityPageViewRequest,
+    ) -> std::result::Result<EntityPageView, ApiErrorView> {
+        self.ensure_ui_actor(&request.actor_def_name)?;
+        let inspection = self
+            .inspect_entity_known_to(&request.entity_def_name, &request.actor_def_name)
+            .map_err(api_error_from_inspection)?;
+        let page_kind = self.ui_page_kind_for_inspection(&inspection);
+        let location = inspection
+            .parent_location
+            .as_ref()
+            .map(|location| self.ui_link_from_reference(location));
+        let mut actions = self.ui_action_cards_for_target(
+            &request.actor_def_name,
+            &inspection.def_name,
+            &[],
+            false,
+            10,
+        )?;
+
+        let presentation = self.ui_presentation_for_entity(&inspection.def_name);
+        let header = EntityPageHeaderView {
+            entity: self.ui_entity_link_view(&inspection.def_name),
+            title: inspection.display_name.clone(),
+            presentation: presentation.clone(),
+            subtitle: Some(
+                presentation
+                    .page_subtitle
+                    .clone()
+                    .unwrap_or_else(|| self.ui_subtitle_for_page(&inspection, &page_kind)),
+            ),
+            status: self.ui_status_for_page(&inspection, &page_kind),
+            location,
+            tags: inspection.tags.clone(),
+        };
+        let summary = self.ui_summary_for_page(&inspection, &page_kind);
+        let related = self.ui_related_links_for_inspection(&inspection, &request.actor_def_name);
+        let goals = self.ui_goal_hooks_for_actor(
+            &request.actor_def_name,
+            &[],
+            Some(&inspection.def_name),
+            4,
+        )?;
+        if page_kind == "rumor" {
+            for goal in &goals {
+                for action in &goal.actions {
+                    push_unique_ui_action_card(&mut actions, action.clone());
+                }
+            }
+        }
+        sort_ui_action_cards(&mut actions);
+        let primary_actions = self.ui_primary_entity_actions(&actions);
+        let action_groups = self.ui_entity_action_groups(&page_kind, &actions);
+        let stats = self.ui_stat_signals_for_page(&inspection, &page_kind);
+        let traits = self.ui_trait_signals_for_page(&inspection, &page_kind);
+        let relationship_signals =
+            self.ui_relationship_signals(&request.actor_def_name, &inspection.def_name);
+
+        let mut page = EntityPageView {
+            page_kind: page_kind.clone(),
+            header,
+            summary,
+            primary_actions,
+            action_groups,
+            stats,
+            traits,
+            relationship_signals,
+            goals,
+            actions: actions.clone(),
+            related,
+            debug_available: true,
+            person: None,
+            place: None,
+            rumor: None,
+            group: None,
+            subject: None,
+            generic: None,
+        };
+
+        match page_kind.as_str() {
+            "person" => {
+                page.person = Some(PersonPageSectionView {
+                    relationship: self
+                        .ui_relationship_summary(&request.actor_def_name, &inspection.def_name),
+                    known_facts: self.ui_person_facts(&inspection),
+                    memories: self.ui_memories_for_person(&request.actor_def_name, &inspection),
+                    current_situation: self
+                        .ui_current_situation_for_person(&request.actor_def_name, &inspection)?,
+                });
+            }
+            "place" => {
+                page.place = Some(PlacePageSectionView {
+                    people_here: inspection
+                        .children
+                        .iter()
+                        .filter(|child| self.ui_page_kind_for_reference(child) == "person")
+                        .map(|child| self.ui_link_from_reference(child))
+                        .collect(),
+                    activities: actions
+                        .iter()
+                        .filter(|action| action.is_available)
+                        .cloned()
+                        .collect(),
+                    local_hooks: self
+                        .ui_local_hooks_for_place(&request.actor_def_name, &inspection)?,
+                    connected_places: self.ui_connected_places_for(&inspection),
+                });
+            }
+            "rumor" => {
+                page.rumor = self.ui_rumor_section_for(&inspection);
+            }
+            "group" => {
+                page.group = Some(GroupPageSectionView {
+                    members: inspection
+                        .children
+                        .iter()
+                        .filter(|child| self.ui_page_kind_for_reference(child) == "person")
+                        .map(|child| self.ui_link_from_reference(child))
+                        .collect(),
+                    role: None,
+                    current_focus: Some("A known social circle in your current life.".to_owned()),
+                });
+            }
+            "subject" => {
+                page.subject = Some(SubjectPageSectionView {
+                    progress: self.ui_subject_progress(&request.actor_def_name, &inspection),
+                    related_people: Vec::new(),
+                    study_actions: actions
+                        .iter()
+                        .filter(|action| action.is_available)
+                        .cloned()
+                        .collect(),
+                });
+            }
+            _ => {
+                page.generic = Some(GenericPageSectionView {
+                    facts: self.ui_generic_facts(&inspection),
+                });
+            }
+        }
+
+        Ok(page)
+    }
+
+    pub fn api_week_plan_view(&self, request: WeekPlanViewRequest) -> WeekPlanView {
+        let plan = self.build_weekly_plan(&request.actor_def_name, &request.picks);
+        WeekPlanView {
+            actor: self.ui_entity_link_view(&request.actor_def_name),
+            calendar: self.calendar_clock_view(),
+            budget: UiBudgetView {
+                total: plan.budget,
+                used: plan.used,
+                remaining: plan.remaining,
+                is_valid: plan.is_valid,
+            },
+            slots: plan
+                .entries
+                .iter()
+                .map(|entry| WeekPlanSlotView {
+                    slot: entry.slot,
+                    title: entry.display_name.clone(),
+                    target: self.ui_entity_link_view(&entry.target_def_name),
+                    cost: format!(
+                        "{} moment{}",
+                        entry.total_weekly_cost,
+                        if entry.total_weekly_cost == 1 {
+                            ""
+                        } else {
+                            "s"
+                        }
+                    ),
+                    expected_consequence: Some(self.ui_expected_consequence_for_plan_entry(entry)),
+                    travel: entry
+                        .travel
+                        .as_ref()
+                        .map(|travel| {
+                            travel
+                                .path
+                                .iter()
+                                .map(|def_name| self.ui_entity_link_view(def_name))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    is_valid: plan.is_valid,
+                })
+                .collect(),
+            errors: plan
+                .errors
+                .iter()
+                .map(api_error_from_plan_validation)
+                .map(|error| UiErrorView {
+                    code: error.code,
+                    message: friendly_api_message(&error.message),
+                })
+                .collect(),
+            can_resolve: plan.is_valid && !plan.entries.is_empty(),
+        }
+    }
+
+    pub fn api_story_feed_view(
+        &self,
+        request: StoryFeedViewRequest,
+    ) -> std::result::Result<StoryFeedView, ApiErrorView> {
+        self.ensure_ui_actor(&request.actor_def_name)?;
+        let limit = request.limit.unwrap_or(12).clamp(1, 40);
+        let mut items = Vec::new();
+        items.extend(self.goal_deadline_story_items_for_actor(&request.actor_def_name, limit)?);
+        for rumor in self
+            .known_rumor_summaries_for_actor(&request.actor_def_name)?
+            .into_iter()
+            .take(limit.saturating_sub(items.len()))
+        {
+            let mut links = vec![self.ui_link_from_reference(&rumor.rumor)];
+            if let Some(subject) = &rumor.subject {
+                push_unique_ui_link(&mut links, self.ui_link_from_reference(subject));
+            }
+            if let Some(location) = &rumor.location {
+                push_unique_ui_link(&mut links, self.ui_link_from_reference(location));
+            }
+            let actions = self.ui_action_cards_for_target(
+                &request.actor_def_name,
+                &rumor.rumor.def_name,
+                &[],
+                true,
+                4,
+            )?;
+            items.push(StoryFeedItemView {
+                id: rumor.knowledge_id,
+                title: rumor.display_name,
+                body: vec![
+                    rumor
+                        .summary
+                        .unwrap_or_else(|| "You know a little about this rumor.".to_owned()),
+                ],
+                links,
+                changes: rumor.heat.map_or_else(Vec::new, |heat| {
+                    vec![ChangeChipView {
+                        id: "rumor-heat".to_owned(),
+                        label: "Rumor heat".to_owned(),
+                        before: None,
+                        after: Some(heat.to_string()),
+                        delta: None,
+                        tone: UiTone::Story,
+                    }]
+                }),
+                actions,
+            });
+        }
+
+        if items.is_empty() {
+            items.push(StoryFeedItemView {
+                id: "empty-story".to_owned(),
+                title: "No major story yet".to_owned(),
+                body: vec![
+                    "Look around, talk to people, or follow local hooks to discover what matters."
+                        .to_owned(),
+                ],
+                links: Vec::new(),
+                changes: Vec::new(),
+                actions: Vec::new(),
+            });
+        }
+        let goals = self.ui_goal_hooks_for_actor(&request.actor_def_name, &[], None, 6)?;
+
+        Ok(StoryFeedView {
+            actor: self.ui_entity_link_view(&request.actor_def_name),
+            calendar: self.calendar_clock_view(),
+            items,
+            goals,
+            next_cursor: None,
+        })
+    }
+
+    fn goal_deadline_story_items_for_actor(
+        &self,
+        actor_def_name: &str,
+        limit: usize,
+    ) -> std::result::Result<Vec<StoryFeedItemView>, ApiErrorView> {
+        let mut states = self
+            .goal_states
+            .iter()
+            .filter(|state| state.actor_def_name == actor_def_name)
+            .filter(|state| {
+                state.missed_at_week.is_some() || state.consequence_applied_at_week.is_some()
+            })
+            .collect::<Vec<_>>();
+        states.sort_by(|left, right| {
+            right
+                .consequence_applied_at_week
+                .or(right.missed_at_week)
+                .cmp(&left.consequence_applied_at_week.or(left.missed_at_week))
+                .then_with(|| left.goal_id.cmp(&right.goal_id))
+        });
+
+        let mut items = Vec::new();
+        for state in states.into_iter().take(limit) {
+            let Some(goal) = self.goal_definitions.get(&state.goal_id) else {
+                continue;
+            };
+            let consequence = goal.deadline_consequence.as_ref();
+            let consequence_summary = consequence
+                .map(|consequence| consequence.summary.clone())
+                .unwrap_or_else(|| "The missed deadline changed the situation.".to_owned());
+            let (title, status_label, status_value, tone) =
+                if let Some(week) = state.consequence_applied_at_week {
+                    (
+                        format!("{} fallout landed", goal.display_name),
+                        "Failed".to_owned(),
+                        format!("Week {week}"),
+                        UiTone::Bad,
+                    )
+                } else {
+                    (
+                        format!("{} is overdue", goal.display_name),
+                        "Missed".to_owned(),
+                        format!("Week {}", state.missed_at_week.unwrap_or_default()),
+                        UiTone::Warning,
+                    )
+                };
+            let mut body = vec![consequence_summary];
+            if let Some(consequence) = consequence {
+                body.push(goal_consequence_timing_label(&consequence.timing));
+            }
+            let links = goal
+                .related_entities
+                .iter()
+                .filter(|def_name| {
+                    self.world.entity_for_def(def_name).is_some()
+                        && !self.is_entity_hidden_from(def_name, actor_def_name)
+                })
+                .map(|def_name| self.ui_entity_link_view(def_name))
+                .collect::<Vec<_>>();
+            let actions = self.ui_goal_actions_for_actor(goal, actor_def_name, &[], 2)?;
+            items.push(StoryFeedItemView {
+                id: format!("goal-deadline:{}:{}", state.actor_def_name, state.goal_id),
+                title,
+                body,
+                links,
+                changes: vec![ChangeChipView {
+                    id: "goal-deadline".to_owned(),
+                    label: status_label,
+                    before: None,
+                    after: Some(status_value),
+                    delta: None,
+                    tone,
+                }],
+                actions,
+            });
+        }
+
+        Ok(items)
+    }
+
     pub fn api_plan_preview(&self, request: PlanPreviewRequest) -> WeeklyPlanReportView {
         let plan = self.build_weekly_plan(&request.actor_def_name, &request.picks);
         self.weekly_plan_report(&plan)
@@ -2113,7 +4599,17 @@ impl LoadedGame {
         &self,
         request: NpcPlanRequest,
     ) -> std::result::Result<Vec<NpcPlanReportView>, ApiErrorView> {
-        let plans = if let Some(actor_def_name) = request.actor_def_name.as_deref() {
+        let mut plans = if request.active_only {
+            let actor_context = request.actor_context.as_deref().ok_or_else(|| {
+                api_error(
+                    "missing_actor_context",
+                    "active-only NPC plans require actorContext",
+                    serde_json::json!({}),
+                )
+            })?;
+            self.build_active_npc_weekly_plans(actor_context, &request.picks)
+                .map_err(api_error_from_npc_planning)?
+        } else if let Some(actor_def_name) = request.actor_def_name.as_deref() {
             vec![
                 self.build_npc_weekly_plan(actor_def_name)
                     .map_err(api_error_from_npc_planning)?,
@@ -2122,6 +4618,11 @@ impl LoadedGame {
             self.build_npc_weekly_plans()
                 .map_err(api_error_from_npc_planning)?
         };
+        if request.active_only {
+            if let Some(actor_def_name) = request.actor_def_name.as_deref() {
+                plans.retain(|plan| plan.actor_def_name == actor_def_name);
+            }
+        }
 
         Ok(plans
             .iter()
@@ -2142,7 +4643,6 @@ impl LoadedGame {
             )),
         }
     }
-
     pub fn api_resolve_week(
         &self,
         request: ResolveWeekRequest,
@@ -2155,7 +4655,18 @@ impl LoadedGame {
         &self,
         request: ResolveWeekRequest,
     ) -> std::result::Result<(WeekResolutionReportView, LoadedGame), ApiErrorView> {
-        match self.resolve_week(&request.actor_def_name, &request.picks) {
+        self.api_resolve_week_with_resolved_game_observed(request, &mut |_| {})
+    }
+
+    pub fn api_resolve_week_with_resolved_game_observed<F>(
+        &self,
+        request: ResolveWeekRequest,
+        progress: &mut F,
+    ) -> std::result::Result<(WeekResolutionReportView, LoadedGame), ApiErrorView>
+    where
+        F: FnMut(ResolveWeekProgress),
+    {
+        match self.resolve_week_observed(&request.actor_def_name, &request.picks, progress) {
             Ok(resolution) => {
                 let report = resolution.resolved_game.week_resolution_report(&resolution);
                 Ok((report, resolution.resolved_game))
@@ -2596,6 +5107,11 @@ impl LoadedGame {
             plan: self.weekly_plan_report(&plan.plan),
             selected_candidate_scores: plan.selected_candidate_scores.clone(),
             considered_candidate_count: show_candidates.then_some(plan.considered_candidate_count),
+            provider_diagnostics: if show_candidates {
+                plan.provider_diagnostics.clone()
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -2623,18 +5139,41 @@ impl LoadedGame {
     fn week_resolution_report(&self, resolution: &WeekResolution) -> WeekResolutionReportView {
         WeekResolutionReportView {
             schedule: self.weekly_schedule_report(&resolution.schedule),
+            simulation_detail: resolution.schedule.simulation_detail_report.clone(),
             rounds: resolution
                 .rounds
                 .iter()
                 .map(|round| self.round_resolution_report(round))
                 .collect(),
-            commands: resolution.commands.clone(),
+            command_count: resolution.commands.len(),
+            event_count: resolution.events.len(),
+            reaction_count: resolution.reactions.len(),
+            rumor_spread_count: resolution.rumor_spreads.len(),
+            aggregate_update_count: resolution.aggregate_updates.len(),
+            goal_deadline_count: resolution.goal_deadlines.len(),
+            change_count: resolution.changes.len(),
+            output_request_count: resolution.output_requests.len(),
+            rendered_text_count: resolution.rendered_text.len(),
+            commands: Vec::new(),
             event_log: EventLogView {
-                events: resolution.events.clone(),
+                events: resolution.events.iter().take(64).cloned().collect(),
             },
-            reactions: resolution.reactions.clone(),
-            changes: resolution.changes.clone(),
-            output_requests: resolution.output_requests.clone(),
+            reactions: reaction_records_for_report(&resolution.reactions, 64),
+            rumor_spreads: resolution.rumor_spreads.iter().take(64).cloned().collect(),
+            aggregate_updates: resolution
+                .aggregate_updates
+                .iter()
+                .take(64)
+                .cloned()
+                .collect(),
+            goal_deadlines: resolution
+                .goal_deadlines
+                .iter()
+                .take(64)
+                .map(|record| self.goal_deadline_resolution_report(record))
+                .collect(),
+            changes: resolution.changes.iter().take(64).cloned().collect(),
+            output_requests: Vec::new(),
             rendered_text_log: RenderedTextLogView {
                 rendered_text: resolution.rendered_text.clone(),
             },
@@ -2644,6 +5183,32 @@ impl LoadedGame {
                 .map(api_error_from_resolution)
                 .collect(),
             final_clock: self.clock,
+            final_calendar: self.calendar_clock_view(),
+        }
+    }
+
+    fn goal_deadline_resolution_report(
+        &self,
+        record: &GoalDeadlineResolution,
+    ) -> GoalDeadlineResolutionReportView {
+        GoalDeadlineResolutionReportView {
+            goal_id: record.goal_id.clone(),
+            actor_def_name: record.actor_def_name.clone(),
+            title: record.title.clone(),
+            due_week: record.due_week,
+            status: record.status.clone(),
+            message: record.message.clone(),
+            summary: record.summary.clone(),
+            commands: record.commands.clone(),
+            events: record.events.clone(),
+            changes: record.changes.clone(),
+            output_requests: record.output_requests.clone(),
+            rendered_text: record.rendered_text.clone(),
+            errors: record
+                .errors
+                .iter()
+                .map(api_error_from_resolution)
+                .collect(),
         }
     }
 
@@ -2667,6 +5232,7 @@ impl LoadedGame {
                 })
                 .collect(),
             round_count: schedule.round_count,
+            simulation_detail: schedule.simulation_detail_report.clone(),
         }
     }
 
@@ -2681,12 +5247,12 @@ impl LoadedGame {
                     source: result.source,
                     slot: result.slot,
                     entry: self.weekly_plan_entry_report(&result.entry),
-                    commands: result.commands.clone(),
+                    commands: Vec::new(),
                     event_log: EventLogView {
                         events: result.events.clone(),
                     },
-                    changes: result.changes.clone(),
-                    output_requests: result.output_requests.clone(),
+                    changes: result.changes.iter().take(4).cloned().collect(),
+                    output_requests: Vec::new(),
                     rendered_text_log: RenderedTextLogView {
                         rendered_text: result.rendered_text.clone(),
                     },
@@ -2697,18 +5263,1455 @@ impl LoadedGame {
                         .collect(),
                 })
                 .collect(),
-            commands: round.commands.clone(),
+            commands: Vec::new(),
             event_log: EventLogView {
                 events: round.events.clone(),
             },
-            reactions: round.reactions.clone(),
-            changes: round.changes.clone(),
-            output_requests: round.output_requests.clone(),
+            reactions: reaction_records_for_report(&round.reactions, 6),
+            rumor_spreads: round.rumor_spreads.iter().take(8).cloned().collect(),
+            aggregate_updates: round.aggregate_updates.iter().take(8).cloned().collect(),
+            changes: round.changes.iter().take(8).cloned().collect(),
+            output_requests: Vec::new(),
             rendered_text_log: RenderedTextLogView {
                 rendered_text: round.rendered_text.clone(),
             },
             errors: round.errors.iter().map(api_error_from_resolution).collect(),
         }
+    }
+
+    fn ensure_ui_actor(&self, actor_def_name: &str) -> std::result::Result<(), ApiErrorView> {
+        if self.world.entity_for_def(actor_def_name).is_some() {
+            Ok(())
+        } else {
+            Err(api_error(
+                "unknown_actor",
+                format!("unknown actor `{actor_def_name}`"),
+                serde_json::json!({ "actorDefName": actor_def_name }),
+            ))
+        }
+    }
+
+    fn ui_entity_link_view(&self, def_name: &str) -> UiEntityLinkView {
+        let reference = self.entity_reference_view(def_name);
+        self.ui_link_from_reference(&reference)
+    }
+
+    fn ui_link_from_reference(&self, reference: &EntityReferenceView) -> UiEntityLinkView {
+        UiEntityLinkView {
+            def_name: reference.def_name.clone(),
+            display_name: reference.display_name.clone(),
+            kind: reference.kind.clone(),
+            tags: reference.tags.clone(),
+            presentation: self.ui_presentation_for_entity(&reference.def_name),
+        }
+    }
+
+    fn ui_presentation_for_entity(&self, def_name: &str) -> UiPresentation {
+        self.entity_definitions
+            .get(def_name)
+            .map(|definition| definition.presentation.clone())
+            .unwrap_or_default()
+    }
+
+    fn parent_location_ui_link_for(&self, def_name: &str) -> Option<UiEntityLinkView> {
+        self.parent_location_reference_for(def_name)
+            .map(|reference| self.ui_link_from_reference(&reference))
+    }
+
+    fn ui_resource_chips_for_actor(&self, actor_def_name: &str) -> Vec<ResourceChipView> {
+        let mut chips = Vec::new();
+        if let Some(energy) = self.component_i64(actor_def_name, "StudentState", "energy") {
+            chips.push(ResourceChipView {
+                id: "energy".to_owned(),
+                label: "Energy".to_owned(),
+                value: energy.to_string(),
+                tone: if energy < 25 {
+                    UiTone::Warning
+                } else {
+                    UiTone::Neutral
+                },
+            });
+        }
+        if let Some(stress) = self.component_i64(actor_def_name, "StudentState", "stress") {
+            chips.push(ResourceChipView {
+                id: "stress".to_owned(),
+                label: "Stress".to_owned(),
+                value: stress.to_string(),
+                tone: if stress > 70 {
+                    UiTone::Bad
+                } else if stress > 40 {
+                    UiTone::Warning
+                } else {
+                    UiTone::Good
+                },
+            });
+        }
+        for (field, label) in [
+            ("math", "Math"),
+            ("science", "Science"),
+            ("literature", "Literature"),
+        ] {
+            if let Some(value) = self.component_i64(actor_def_name, "Academics", field) {
+                chips.push(ResourceChipView {
+                    id: field.to_owned(),
+                    label: label.to_owned(),
+                    value: value.to_string(),
+                    tone: UiTone::Story,
+                });
+            }
+        }
+        chips
+    }
+
+    fn ui_priority_targets(&self, actor_def_name: &str, limit: usize) -> Vec<String> {
+        let mut targets = Vec::new();
+        push_unique_string(&mut targets, actor_def_name.to_owned());
+        if let Some(parent) = self.parent_location_reference_for(actor_def_name) {
+            push_unique_string(&mut targets, parent.def_name);
+        }
+
+        for relationship in self.relationship_views_for(actor_def_name) {
+            if relationship.source.def_name == actor_def_name {
+                push_unique_string(&mut targets, relationship.target.def_name);
+            } else {
+                push_unique_string(&mut targets, relationship.source.def_name);
+            }
+            if targets.len() >= limit {
+                return targets;
+            }
+        }
+
+        for entity in &self.world.entities {
+            if self.is_entity_hidden_from(&entity.def_name, actor_def_name) {
+                continue;
+            }
+            let reference = self.entity_reference_view(&entity.def_name);
+            let page_kind = self.ui_page_kind_for_reference(&reference);
+            if matches!(
+                page_kind.as_str(),
+                "person" | "place" | "rumor" | "group" | "subject"
+            ) {
+                push_unique_string(&mut targets, entity.def_name.clone());
+            }
+            if targets.len() >= limit {
+                break;
+            }
+        }
+        targets
+    }
+
+    fn ui_action_cards_for_targets(
+        &self,
+        actor_def_name: &str,
+        targets: &[String],
+        picks: &[PlanPickInput],
+        available_only: bool,
+        limit: usize,
+    ) -> std::result::Result<Vec<UiActionCardView>, ApiErrorView> {
+        let mut cards = Vec::new();
+        let mut seen = Vec::new();
+        for target_def_name in targets {
+            let target_cards = self.ui_action_cards_for_target(
+                actor_def_name,
+                target_def_name,
+                picks,
+                available_only,
+                limit.saturating_sub(cards.len()),
+            )?;
+            for card in target_cards {
+                let key = format!("{}:{}", card.action_id, card.target.def_name);
+                if seen.iter().any(|existing| existing == &key) {
+                    continue;
+                }
+                seen.push(key);
+                cards.push(card);
+                if cards.len() >= limit {
+                    return Ok(cards);
+                }
+            }
+        }
+        Ok(cards)
+    }
+
+    fn ui_action_cards_for_target(
+        &self,
+        actor_def_name: &str,
+        target_def_name: &str,
+        picks: &[PlanPickInput],
+        available_only: bool,
+        limit: usize,
+    ) -> std::result::Result<Vec<UiActionCardView>, ApiErrorView> {
+        let menu = self
+            .action_menu_known_to(actor_def_name, target_def_name)
+            .map_err(api_error_from_anyhow)?;
+        let planned_counts = planned_action_counts(picks);
+        let target = self.ui_entity_link_view(target_def_name);
+        Ok(menu
+            .entries
+            .into_iter()
+            .filter(|entry| !action_entry_is_target_mismatch(entry))
+            .filter(|entry| !available_only || entry.is_available)
+            .take(limit)
+            .map(|entry| self.ui_action_card_from_entry(entry, &target, &planned_counts))
+            .collect())
+    }
+
+    fn ui_action_card_from_entry(
+        &self,
+        entry: ActionMenuEntry,
+        target: &UiEntityLinkView,
+        planned_counts: &HashMap<String, usize>,
+    ) -> UiActionCardView {
+        let planned_key = format!("{}:{}", entry.action_id, target.def_name);
+        UiActionCardView {
+            action_id: entry.action_id.clone(),
+            title: entry.display_name.clone(),
+            presentation: entry.presentation.clone(),
+            description: Some(self.ui_action_description(&entry, target)),
+            category: entry.category.clone(),
+            target: target.clone(),
+            cost: ui_cost_text(&entry.cost),
+            outcome: entry
+                .presentation
+                .category_label
+                .as_ref()
+                .or(entry.category.as_ref())
+                .map(|category| {
+                    format!(
+                        "Likely to move your {} life forward.",
+                        category.to_ascii_lowercase()
+                    )
+                }),
+            is_available: entry.is_available,
+            locked_reason: entry
+                .locked_reasons
+                .first()
+                .map(|reason| friendly_api_message(&reason.message)),
+            planned_count: planned_counts.get(&planned_key).copied().unwrap_or(0),
+            recommendation_reason: None,
+            signals: self.ui_action_signals_for_action(&entry.action_id, &entry.cost),
+        }
+    }
+
+    fn ui_action_description(&self, entry: &ActionMenuEntry, target: &UiEntityLinkView) -> String {
+        let category = entry
+            .presentation
+            .category_label
+            .as_deref()
+            .or(entry.category.as_deref())
+            .unwrap_or("life")
+            .to_ascii_lowercase();
+        format!(
+            "Spend time with {} through a {category} choice.",
+            target.display_name
+        )
+    }
+
+    fn ui_action_signals_for_action(&self, action_id: &str, cost: &Value) -> Vec<ActionSignalView> {
+        let mut signals = Vec::new();
+        if let Some(weekly_actions) = cost.get("weeklyActions").and_then(Value::as_i64) {
+            self.push_action_signal(
+                &mut signals,
+                ActionSignalSpec {
+                    id: "resource.time",
+                    label: "Time",
+                    value: -weekly_actions,
+                    kind: "cost",
+                    tone: "time",
+                    fallback_color: "#4b6f8f",
+                    fallback_icon: "TM",
+                },
+            );
+        }
+
+        let Some(action) = self.actions.get(action_id) else {
+            return signals;
+        };
+
+        for effect in &action.effects {
+            match effect.effect_type.as_str() {
+                "modifyComponentField" => {
+                    let Some(component) = effect.data.get("component").and_then(Value::as_str)
+                    else {
+                        continue;
+                    };
+                    let Some(field) = effect.data.get("field").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let Some(delta) = effect.data.get("delta").and_then(Value::as_i64) else {
+                        continue;
+                    };
+                    if let Some(spec) = action_component_signal_spec(component, field, delta) {
+                        self.push_action_signal(&mut signals, spec);
+                    }
+                }
+                "modifyRelationshipField" => {
+                    let Some(field) = effect.data.get("field").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    let Some(delta) = effect.data.get("delta").and_then(Value::as_i64) else {
+                        continue;
+                    };
+                    if let Some(spec) = action_relationship_signal_spec(field, delta) {
+                        self.push_action_signal(&mut signals, spec);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        signals.truncate(6);
+        signals
+    }
+
+    fn push_action_signal(&self, signals: &mut Vec<ActionSignalView>, spec: ActionSignalSpec) {
+        if spec.value == 0 {
+            return;
+        }
+        let token = self.ui_token_view(
+            spec.id,
+            spec.label,
+            spec.tone,
+            spec.fallback_color,
+            spec.fallback_icon,
+        );
+        signals.push(ActionSignalView {
+            id: spec.id.to_owned(),
+            label: token.label.clone(),
+            value: spec.value,
+            display_value: action_signal_display_value(spec.value, spec.kind),
+            kind: spec.kind.to_owned(),
+            tone: token.tone.clone(),
+            token,
+        });
+    }
+
+    fn known_rumor_summaries_for_actor(
+        &self,
+        actor_def_name: &str,
+    ) -> std::result::Result<Vec<KnownRumorView>, ApiErrorView> {
+        let mut known = Vec::new();
+        for topic in self.knowledge_definitions.values() {
+            let Some(rumor_def_name) = topic.related_rumor.as_deref() else {
+                continue;
+            };
+            if self
+                .actor_knows_topic(actor_def_name, &topic.knowledge_id)
+                .map_err(api_error_from_anyhow)?
+            {
+                if let Some(rumor) = self.known_rumor_view(topic, rumor_def_name) {
+                    known.push(rumor);
+                }
+            }
+        }
+        Ok(known)
+    }
+
+    fn directory_entry_matches_screen(
+        &self,
+        entry: &EntityDirectoryEntryView,
+        screen_kind: DirectoryScreenKind,
+    ) -> bool {
+        match screen_kind {
+            DirectoryScreenKind::People => {
+                self.ui_page_kind_for_reference(&entry.entity) == "person"
+                    || entry
+                        .tags
+                        .iter()
+                        .any(|tag| matches!(tag.as_str(), "club" | "group" | "team"))
+            }
+            DirectoryScreenKind::Map => self.ui_page_kind_for_reference(&entry.entity) == "place",
+        }
+    }
+
+    fn directory_entry_matches_filter(
+        &self,
+        entry: &EntityDirectoryEntryView,
+        screen_kind: DirectoryScreenKind,
+        filter: &str,
+    ) -> bool {
+        let words = directory_entry_words(entry);
+        match screen_kind {
+            DirectoryScreenKind::People => match filter {
+                "students" => {
+                    entry.entity.kind == "player"
+                        || entry.entity.kind == "student"
+                        || entry.tags.iter().any(|tag| tag == "student")
+                }
+                "staff" => words_contains_any(&words, &["staff", "teacher", "counselor", "adult"]),
+                "groups" => words_contains_any(&words, &["club", "group", "team", "faction"]),
+                _ => true,
+            },
+            DirectoryScreenKind::Map => match filter {
+                "school" => words_contains_any(
+                    &words,
+                    &[
+                        "school",
+                        "campus",
+                        "class",
+                        "library",
+                        "cafeteria",
+                        "gym",
+                        "homeroom",
+                    ],
+                ),
+                "hangouts" => {
+                    words_contains_any(
+                        &words,
+                        &[
+                            "courtyard",
+                            "cafe",
+                            "park",
+                            "mall",
+                            "home",
+                            "hangout",
+                            "arcade",
+                            "lounge",
+                            "market",
+                        ],
+                    ) || entry.tags.iter().any(|tag| tag == "public_place")
+                }
+                _ => true,
+            },
+        }
+    }
+
+    fn directory_entry_rank(
+        &self,
+        actor_def_name: &str,
+        entry: &EntityDirectoryEntryView,
+        screen_kind: DirectoryScreenKind,
+        filter: &str,
+        query: &str,
+    ) -> i64 {
+        let words = directory_entry_words(entry);
+        let mut score = directory_query_rank(entry, query);
+        if entry.entity.def_name == actor_def_name {
+            score -= 1000;
+        }
+        if self
+            .parent_location_reference_for(actor_def_name)
+            .as_ref()
+            .is_some_and(|location| {
+                entry
+                    .parent_location
+                    .as_ref()
+                    .is_some_and(|parent| parent.def_name == location.def_name)
+                    || entry.entity.def_name == location.def_name
+            })
+        {
+            score -= 260;
+        }
+        if self.goal_definitions.values().any(|goal| {
+            self.goal_visible_to_actor(goal, actor_def_name)
+                && goal
+                    .related_entities
+                    .iter()
+                    .any(|def_name| def_name == &entry.entity.def_name)
+        }) {
+            score -= 240;
+        }
+        if self
+            .ui_relationship_summary(actor_def_name, &entry.entity.def_name)
+            .is_some()
+        {
+            score -= 210;
+        }
+        if !is_generated_def_name(&entry.entity.def_name) {
+            score -= 120;
+        } else if filter == "spotlight" {
+            score += 40;
+        }
+        match screen_kind {
+            DirectoryScreenKind::People => {
+                if entry.entity.kind == "player" {
+                    score -= 320;
+                }
+                if words_contains_any(&words, &["student", "classmate"]) {
+                    score -= if filter == "students" { 90 } else { 34 };
+                }
+                if words_contains_any(&words, &["staff", "teacher", "counselor", "adult"]) {
+                    score -= if filter == "staff" { 90 } else { 28 };
+                }
+                if words_contains_any(&words, &["club", "group", "team", "faction"]) {
+                    score -= if filter == "groups" { 90 } else { 22 };
+                }
+            }
+            DirectoryScreenKind::Map => {
+                if words_contains_any(
+                    &words,
+                    &[
+                        "school",
+                        "campus",
+                        "class",
+                        "library",
+                        "cafeteria",
+                        "gym",
+                        "homeroom",
+                    ],
+                ) {
+                    score -= if filter == "school" { 90 } else { 32 };
+                }
+                if words_contains_any(
+                    &words,
+                    &[
+                        "courtyard",
+                        "cafe",
+                        "park",
+                        "mall",
+                        "home",
+                        "hangout",
+                        "arcade",
+                    ],
+                ) {
+                    score -= if filter == "hangouts" { 90 } else { 30 };
+                }
+                if entry.tags.iter().any(|tag| tag == "rumor_source") {
+                    score -= 36;
+                }
+            }
+        }
+        if entry.parent_location.is_some() {
+            score -= 12;
+        }
+        score
+    }
+
+    fn directory_facets_for(
+        &self,
+        candidates: &[EntityDirectoryEntryView],
+        screen_kind: DirectoryScreenKind,
+    ) -> Vec<DirectoryFacetView> {
+        let ids = match screen_kind {
+            DirectoryScreenKind::People => vec!["spotlight", "students", "staff", "groups", "all"],
+            DirectoryScreenKind::Map => vec!["spotlight", "school", "hangouts", "all"],
+        };
+        ids.into_iter()
+            .map(|id| DirectoryFacetView {
+                id: id.to_owned(),
+                label: ui_label(id),
+                count: candidates
+                    .iter()
+                    .filter(|entry| self.directory_entry_matches_filter(entry, screen_kind, id))
+                    .count(),
+            })
+            .collect()
+    }
+
+    fn goal_visible_to_actor(&self, goal: &GoalDefinition, actor_def_name: &str) -> bool {
+        goal.knowledge_gate.as_deref().is_none_or(|knowledge_id| {
+            self.actor_knows_topic(actor_def_name, knowledge_id)
+                .unwrap_or(false)
+        })
+    }
+
+    fn goal_completed_for_actor(&self, goal: &GoalDefinition, actor_def_name: &str) -> bool {
+        goal.completion_knowledge
+            .as_deref()
+            .is_some_and(|knowledge_id| {
+                self.actor_knows_topic(actor_def_name, knowledge_id)
+                    .unwrap_or(false)
+            })
+    }
+
+    fn goal_runtime_state(&self, goal_id: &str, actor_def_name: &str) -> Option<&GoalRuntimeState> {
+        self.goal_states
+            .iter()
+            .find(|state| state.goal_id == goal_id && state.actor_def_name == actor_def_name)
+    }
+
+    fn goal_runtime_state_index(&self, goal_id: &str, actor_def_name: &str) -> Option<usize> {
+        self.goal_states
+            .iter()
+            .position(|state| state.goal_id == goal_id && state.actor_def_name == actor_def_name)
+    }
+
+    fn ensure_goal_runtime_state(&mut self, goal_id: &str, actor_def_name: &str) -> usize {
+        if let Some(index) = self.goal_runtime_state_index(goal_id, actor_def_name) {
+            return index;
+        }
+        self.goal_states.push(GoalRuntimeState {
+            goal_id: goal_id.to_owned(),
+            actor_def_name: actor_def_name.to_owned(),
+            missed_at_week: None,
+            consequence_applied_at_week: None,
+        });
+        self.goal_states.len() - 1
+    }
+
+    fn goal_deadline_state_for_actor(
+        &self,
+        goal: &GoalDefinition,
+        actor_def_name: &str,
+    ) -> Option<String> {
+        let deadline = goal.deadline.as_ref()?;
+        if self.goal_completed_for_actor(goal, actor_def_name) {
+            return Some("complete".to_owned());
+        }
+        if self
+            .goal_runtime_state(&goal.goal_id, actor_def_name)
+            .and_then(|state| state.consequence_applied_at_week)
+            .is_some()
+        {
+            return Some("failed".to_owned());
+        }
+        if self.clock.week > deadline.due_week {
+            return Some("overdue".to_owned());
+        }
+        if self.clock.week == deadline.due_week {
+            return Some("dueNow".to_owned());
+        }
+        let weeks_remaining = deadline.due_week.saturating_sub(self.clock.week);
+        if weeks_remaining <= deadline.warning_weeks {
+            Some("dueSoon".to_owned())
+        } else {
+            Some("open".to_owned())
+        }
+    }
+
+    fn goal_status_for_actor(&self, goal: &GoalDefinition, actor_def_name: &str) -> String {
+        if let Some(state) = self.goal_deadline_state_for_actor(goal, actor_def_name) {
+            state
+        } else if self.goal_completed_for_actor(goal, actor_def_name) {
+            "complete".to_owned()
+        } else if goal.knowledge_gate.is_some() {
+            "active".to_owned()
+        } else {
+            "open".to_owned()
+        }
+    }
+
+    fn goal_deadline_view_for_actor(
+        &self,
+        goal: &GoalDefinition,
+        actor_def_name: &str,
+    ) -> Option<GoalDeadlineView> {
+        let deadline = goal.deadline.as_ref()?;
+        let state = self.goal_deadline_state_for_actor(goal, actor_def_name)?;
+        let weeks_remaining = deadline.due_week as i64 - self.clock.week as i64;
+        let label = match state.as_str() {
+            "complete" => "Complete".to_owned(),
+            "failed" => "Failed".to_owned(),
+            "overdue" => "Overdue".to_owned(),
+            "dueNow" => "Due now".to_owned(),
+            _ => deadline
+                .label
+                .clone()
+                .unwrap_or_else(|| format!("Due Week {}", deadline.due_week)),
+        };
+        Some(GoalDeadlineView {
+            due_week: deadline.due_week,
+            weeks_remaining,
+            label,
+            state,
+        })
+    }
+
+    fn goal_consequence_view(&self, goal: &GoalDefinition) -> Option<GoalConsequenceView> {
+        let consequence = goal.deadline_consequence.as_ref()?;
+        let timing_label = goal_consequence_timing_label(&consequence.timing);
+        Some(GoalConsequenceView {
+            summary: consequence.summary.clone(),
+            timing_label,
+        })
+    }
+
+    fn ui_goal_hooks_for_actor(
+        &self,
+        actor_def_name: &str,
+        picks: &[PlanPickInput],
+        related_to: Option<&str>,
+        limit: usize,
+    ) -> std::result::Result<Vec<GoalHookView>, ApiErrorView> {
+        let mut goals = self
+            .goal_definitions
+            .values()
+            .filter(|goal| self.goal_visible_to_actor(goal, actor_def_name))
+            .filter(|goal| {
+                related_to.is_none_or(|def_name| {
+                    goal.related_entities
+                        .iter()
+                        .any(|related| related == def_name)
+                })
+            })
+            .map(|goal| {
+                let links = goal
+                    .related_entities
+                    .iter()
+                    .filter(|def_name| {
+                        self.world.entity_for_def(def_name).is_some()
+                            && !self.is_entity_hidden_from(def_name, actor_def_name)
+                    })
+                    .map(|def_name| self.ui_entity_link_view(def_name))
+                    .collect::<Vec<_>>();
+                let actions = self.ui_goal_actions_for_actor(goal, actor_def_name, picks, 4)?;
+                Ok(GoalHookView {
+                    id: goal.goal_id.clone(),
+                    title: goal.display_name.clone(),
+                    summary: goal.summary.clone(),
+                    kind: goal.kind.clone(),
+                    status: self.goal_status_for_actor(goal, actor_def_name),
+                    presentation: goal.presentation.clone(),
+                    priority: goal.priority,
+                    links,
+                    actions,
+                    deadline: self.goal_deadline_view_for_actor(goal, actor_def_name),
+                    consequence: self.goal_consequence_view(goal),
+                })
+            })
+            .collect::<std::result::Result<Vec<_>, ApiErrorView>>()?;
+        goals.sort_by(|left, right| {
+            right
+                .priority
+                .cmp(&left.priority)
+                .then_with(|| left.title.cmp(&right.title))
+        });
+        goals.truncate(limit);
+        Ok(goals)
+    }
+
+    fn ui_goal_actions_for_actor(
+        &self,
+        goal: &GoalDefinition,
+        actor_def_name: &str,
+        picks: &[PlanPickInput],
+        limit: usize,
+    ) -> std::result::Result<Vec<UiActionCardView>, ApiErrorView> {
+        let mut cards = Vec::new();
+        let mut seen = Vec::new();
+        let planned_counts = planned_action_counts(picks);
+        if !goal.recommended_actions.is_empty() {
+            let mut recommendations = goal.recommended_actions.iter().collect::<Vec<_>>();
+            recommendations.sort_by(|left, right| {
+                right
+                    .priority
+                    .cmp(&left.priority)
+                    .then_with(|| left.action_id.cmp(&right.action_id))
+                    .then_with(|| left.target_def_name.cmp(&right.target_def_name))
+            });
+            for recommendation in recommendations {
+                let target_def_name = &recommendation.target_def_name;
+                if self.is_entity_hidden_from(target_def_name, actor_def_name) {
+                    continue;
+                }
+                let menu = self
+                    .action_menu_known_to(actor_def_name, target_def_name)
+                    .map_err(api_error_from_anyhow)?;
+                if let Some(entry) = menu
+                    .entries
+                    .into_iter()
+                    .find(|entry| entry.action_id == recommendation.action_id)
+                {
+                    if action_entry_is_target_mismatch(&entry) {
+                        continue;
+                    }
+                    let key = format!("{}:{target_def_name}", recommendation.action_id);
+                    if seen.iter().any(|existing| existing == &key) {
+                        continue;
+                    }
+                    seen.push(key);
+                    let target = self.ui_entity_link_view(target_def_name);
+                    let mut card = self.ui_action_card_from_entry(entry, &target, &planned_counts);
+                    card.recommendation_reason = Some(recommendation.reason.clone());
+                    cards.push(card);
+                }
+            }
+            sort_ui_action_cards(&mut cards);
+            cards.truncate(limit);
+            return Ok(cards);
+        }
+        for action_id in &goal.suggested_actions {
+            for target_def_name in &goal.related_entities {
+                if self.is_entity_hidden_from(target_def_name, actor_def_name) {
+                    continue;
+                }
+                let menu = self
+                    .action_menu_known_to(actor_def_name, target_def_name)
+                    .map_err(api_error_from_anyhow)?;
+                if let Some(entry) = menu
+                    .entries
+                    .into_iter()
+                    .find(|entry| &entry.action_id == action_id)
+                {
+                    if action_entry_is_target_mismatch(&entry) {
+                        continue;
+                    }
+                    let key = format!("{action_id}:{target_def_name}");
+                    if seen.iter().any(|existing| existing == &key) {
+                        continue;
+                    }
+                    seen.push(key);
+                    let target = self.ui_entity_link_view(target_def_name);
+                    cards.push(self.ui_action_card_from_entry(entry, &target, &planned_counts));
+                }
+            }
+        }
+        sort_ui_action_cards(&mut cards);
+        cards.truncate(limit);
+        Ok(cards)
+    }
+
+    fn ui_expected_consequence_for_plan_entry(&self, entry: &WeeklyPlanEntry) -> String {
+        let target_name = self
+            .world
+            .entity_for_def(&entry.target_def_name)
+            .map(|entity| description_field(entity, "name"))
+            .unwrap_or_else(|| entry.target_name.clone());
+        let category = self
+            .actions
+            .get(&entry.action_id)
+            .and_then(|action| action.category.as_deref())
+            .unwrap_or("life")
+            .to_ascii_lowercase();
+
+        let verb = if category.contains("academic") || category.contains("school") {
+            "Build progress with"
+        } else if category.contains("social") || category.contains("club") {
+            "Deepen your connection to"
+        } else if category.contains("sport") {
+            "Push your momentum around"
+        } else if category.contains("rumor") {
+            "Move the thread around"
+        } else if category.contains("self") {
+            "Stabilize your week through"
+        } else {
+            "Spend focused time on"
+        };
+        format!("{verb} {target_name}.")
+    }
+
+    fn ui_page_kind_for_inspection(&self, inspection: &EntityInspectionView) -> String {
+        if inspection.kind == "location" || inspection.tags.iter().any(|tag| tag == "location") {
+            "place".to_owned()
+        } else if inspection.kind == "rumor" || inspection.tags.iter().any(|tag| tag == "rumor") {
+            "rumor".to_owned()
+        } else if inspection.kind == "subject" || inspection.tags.iter().any(|tag| tag == "subject")
+        {
+            "subject".to_owned()
+        } else if inspection
+            .tags
+            .iter()
+            .any(|tag| tag == "club" || tag == "group")
+        {
+            "group".to_owned()
+        } else if inspection.kind == "player"
+            || inspection.kind == "student"
+            || inspection
+                .tags
+                .iter()
+                .any(|tag| tag == "student" || tag == "staff" || tag == "player")
+        {
+            "person".to_owned()
+        } else {
+            "generic".to_owned()
+        }
+    }
+
+    fn ui_page_kind_for_reference(&self, reference: &EntityReferenceView) -> String {
+        if reference.kind == "location" || reference.tags.iter().any(|tag| tag == "location") {
+            "place".to_owned()
+        } else if reference.kind == "rumor" || reference.tags.iter().any(|tag| tag == "rumor") {
+            "rumor".to_owned()
+        } else if reference.kind == "subject" || reference.tags.iter().any(|tag| tag == "subject") {
+            "subject".to_owned()
+        } else if reference
+            .tags
+            .iter()
+            .any(|tag| tag == "club" || tag == "group")
+        {
+            "group".to_owned()
+        } else if reference.kind == "player"
+            || reference.kind == "student"
+            || reference
+                .tags
+                .iter()
+                .any(|tag| tag == "student" || tag == "staff" || tag == "player")
+        {
+            "person".to_owned()
+        } else {
+            "generic".to_owned()
+        }
+    }
+
+    fn ui_subtitle_for_page(&self, inspection: &EntityInspectionView, page_kind: &str) -> String {
+        match page_kind {
+            "person" => inspection
+                .tags
+                .iter()
+                .find(|tag| *tag == "student" || *tag == "staff" || *tag == "player")
+                .map(|tag| ui_label(tag))
+                .unwrap_or_else(|| "Person".to_owned()),
+            "place" => "Place".to_owned(),
+            "rumor" => "Rumor".to_owned(),
+            "group" => "Group".to_owned(),
+            "subject" => "Subject".to_owned(),
+            _ => ui_label(&inspection.kind),
+        }
+    }
+
+    fn ui_status_for_page(
+        &self,
+        inspection: &EntityInspectionView,
+        page_kind: &str,
+    ) -> Option<String> {
+        match page_kind {
+            "person" => {
+                let stress = inspection_i64(inspection, "StudentState", "stress");
+                let energy = inspection_i64(inspection, "StudentState", "energy");
+                match (energy, stress) {
+                    (Some(energy), _) if energy < 25 => Some("Tired".to_owned()),
+                    (_, Some(stress)) if stress > 60 => Some("Stressed".to_owned()),
+                    _ => Some("Steady".to_owned()),
+                }
+            }
+            "rumor" => {
+                inspection_i64(inspection, "Rumor", "heat").map(|heat| format!("Heat {heat}"))
+            }
+            "place" => Some("Somewhere you can act from".to_owned()),
+            "subject" => Some("A path for growth".to_owned()),
+            "group" => Some("A social circle".to_owned()),
+            _ => None,
+        }
+    }
+
+    fn ui_summary_for_page(
+        &self,
+        inspection: &EntityInspectionView,
+        page_kind: &str,
+    ) -> Vec<String> {
+        if let Some(summary) = inspection_string(inspection, "Rumor", "summary") {
+            return vec![summary];
+        }
+        let mut summary = Vec::new();
+        if let Some(adjectives) = inspection_string_list(inspection, "Description", "adjectives") {
+            if !adjectives.is_empty() {
+                summary.push(format!(
+                    "{} is known as {}.",
+                    inspection.display_name,
+                    adjectives.join(", ")
+                ));
+            }
+        }
+        if let Some(location) = &inspection.parent_location {
+            summary.push(format!("Currently connected to {}.", location.display_name));
+        }
+        if summary.is_empty() {
+            summary.push(format!(
+                "{} is a known {} in your current life.",
+                inspection.display_name, page_kind
+            ));
+        }
+        summary
+    }
+
+    fn ui_related_links_for_inspection(
+        &self,
+        inspection: &EntityInspectionView,
+        actor_def_name: &str,
+    ) -> Vec<UiEntityLinkView> {
+        let mut related = Vec::new();
+        if let Some(parent) = &inspection.parent_location {
+            push_unique_ui_link(&mut related, self.ui_link_from_reference(parent));
+        }
+        for child in &inspection.children {
+            push_unique_ui_link(&mut related, self.ui_link_from_reference(child));
+        }
+        for relationship in &inspection.relationships {
+            if relationship.source.def_name != inspection.def_name
+                && !self.is_entity_hidden_from(&relationship.source.def_name, actor_def_name)
+            {
+                push_unique_ui_link(
+                    &mut related,
+                    self.ui_link_from_reference(&relationship.source),
+                );
+            }
+            if relationship.target.def_name != inspection.def_name
+                && !self.is_entity_hidden_from(&relationship.target.def_name, actor_def_name)
+            {
+                push_unique_ui_link(
+                    &mut related,
+                    self.ui_link_from_reference(&relationship.target),
+                );
+            }
+        }
+        if let Some(subject) = inspection_string(inspection, "Rumor", "subjectID") {
+            push_unique_ui_link(&mut related, self.ui_entity_link_view(&subject));
+        }
+        if let Some(location) = inspection_string(inspection, "Rumor", "locationID") {
+            push_unique_ui_link(&mut related, self.ui_entity_link_view(&location));
+        }
+        related
+    }
+
+    fn ui_primary_entity_actions(&self, actions: &[UiActionCardView]) -> Vec<UiActionCardView> {
+        let mut primary: Vec<UiActionCardView> = actions
+            .iter()
+            .filter(|action| action.is_available)
+            .take(4)
+            .cloned()
+            .collect();
+        if primary.len() < 4 {
+            for action in actions {
+                if primary.iter().any(|existing| {
+                    existing.action_id == action.action_id
+                        && existing.target.def_name == action.target.def_name
+                }) {
+                    continue;
+                }
+                primary.push(action.clone());
+                if primary.len() >= 4 {
+                    break;
+                }
+            }
+        }
+        primary
+    }
+
+    fn ui_entity_action_groups(
+        &self,
+        page_kind: &str,
+        actions: &[UiActionCardView],
+    ) -> Vec<EntityActionGroupView> {
+        let mut groups: IndexMap<String, Vec<UiActionCardView>> = IndexMap::new();
+        for action in actions {
+            let group_id = entity_action_group_id(page_kind, action);
+            groups.entry(group_id).or_default().push(action.clone());
+        }
+        groups
+            .into_iter()
+            .map(|(id, actions)| {
+                let (title, summary, tone) = entity_action_group_meta(&id);
+                EntityActionGroupView {
+                    id,
+                    title: title.to_owned(),
+                    summary: summary.to_owned(),
+                    tone: tone.to_owned(),
+                    actions,
+                }
+            })
+            .collect()
+    }
+
+    fn ui_stat_signals_for_page(
+        &self,
+        inspection: &EntityInspectionView,
+        page_kind: &str,
+    ) -> Vec<StatSignalView> {
+        let mut signals = Vec::new();
+        if page_kind == "person" {
+            for (component, field, token_id, label, tone, color, icon) in [
+                (
+                    "StudentState",
+                    "energy",
+                    "stat.energy",
+                    "Energy",
+                    "body",
+                    "#1f8a70",
+                    "EN",
+                ),
+                (
+                    "StudentState",
+                    "stress",
+                    "stat.stress",
+                    "Stress",
+                    "pressure",
+                    "#a44168",
+                    "ST",
+                ),
+                (
+                    "Academics",
+                    "math",
+                    "stat.math",
+                    "Math",
+                    "mind",
+                    "#346fc4",
+                    "MA",
+                ),
+                (
+                    "Academics",
+                    "science",
+                    "stat.science",
+                    "Science",
+                    "mind",
+                    "#2f7fa7",
+                    "SC",
+                ),
+                (
+                    "Academics",
+                    "literature",
+                    "stat.literature",
+                    "Literature",
+                    "story",
+                    "#9b6a22",
+                    "LT",
+                ),
+            ] {
+                if let Some(value) = inspection_i64(inspection, component, field) {
+                    signals.push(self.ui_stat_signal(
+                        token_id,
+                        label,
+                        value,
+                        Some(100),
+                        tone,
+                        color,
+                        icon,
+                    ));
+                }
+            }
+        }
+        if page_kind == "rumor" {
+            if let Some(value) = inspection_i64(inspection, "Rumor", "heat") {
+                signals.push(self.ui_stat_signal(
+                    "stat.heat",
+                    "Heat",
+                    value,
+                    Some(10),
+                    "rumor",
+                    "#b24b5d",
+                    "HT",
+                ));
+            }
+            if let Some(value) = inspection_i64(inspection, "Rumor", "credibility") {
+                signals.push(self.ui_stat_signal(
+                    "stat.credibility",
+                    "Credibility",
+                    value,
+                    Some(10),
+                    "truth",
+                    "#66712f",
+                    "CR",
+                ));
+            }
+        }
+        signals
+    }
+
+    fn ui_stat_signal(
+        &self,
+        token_id: &str,
+        label: &str,
+        value: i64,
+        max: Option<i64>,
+        tone: &str,
+        color: &str,
+        icon: &str,
+    ) -> StatSignalView {
+        StatSignalView {
+            id: token_id.to_owned(),
+            label: label.to_owned(),
+            value,
+            max,
+            tone: tone.to_owned(),
+            token: self.ui_token_view(token_id, label, tone, color, icon),
+        }
+    }
+
+    fn ui_trait_signals_for_page(
+        &self,
+        inspection: &EntityInspectionView,
+        page_kind: &str,
+    ) -> Vec<TraitSignalView> {
+        let mut traits = Vec::new();
+        if page_kind == "person" {
+            if let Some(values) = inspection_string_list(inspection, "StudentProfile", "traits") {
+                for value in values {
+                    self.push_trait_signal(&mut traits, &value, None);
+                }
+            }
+        }
+        for tag in &inspection.tags {
+            if ui_tag_is_signal(tag) {
+                self.push_trait_signal(&mut traits, tag, Some("Known signal from this page."));
+            }
+        }
+        traits.truncate(6);
+        traits
+    }
+
+    fn push_trait_signal(
+        &self,
+        traits: &mut Vec<TraitSignalView>,
+        value: &str,
+        summary: Option<&str>,
+    ) {
+        let id = format!(
+            "trait.{}",
+            value.to_ascii_lowercase().replace([' ', '-'], "_")
+        );
+        if traits.iter().any(|existing| existing.id == id) {
+            return;
+        }
+        let label = ui_label(value);
+        let fallback = self.ui_token_view("trait.default", "Trait", "identity", "#5d6b78", "TR");
+        let token =
+            self.ui_token_view(&id, &label, &fallback.tone, &fallback.color, &fallback.icon);
+        traits.push(TraitSignalView {
+            id,
+            label,
+            summary: summary.map(str::to_owned),
+            tone: token.tone.clone(),
+            token,
+        });
+    }
+
+    fn ui_relationship_signals(
+        &self,
+        actor_def_name: &str,
+        target_def_name: &str,
+    ) -> Vec<RelationshipSignalView> {
+        if actor_def_name == target_def_name {
+            return Vec::new();
+        }
+        let Some(relationship_id) = self
+            .find_relationship_entity(actor_def_name, target_def_name)
+            .or_else(|| self.find_relationship_entity(target_def_name, actor_def_name))
+        else {
+            return Vec::new();
+        };
+        let Some(data) = self
+            .world
+            .entity(relationship_id)
+            .and_then(|entity| entity.components.get("Relationship"))
+        else {
+            return Vec::new();
+        };
+        let mut signals = Vec::new();
+        for (field, label, tone, color, icon) in [
+            ("trust", "Trust", "bond", "#1f8a70", "TR"),
+            ("familiarity", "Familiarity", "social", "#2f7fa7", "FA"),
+            ("respect", "Respect", "standing", "#9b6a22", "RP"),
+        ] {
+            if let Some(value) = data.get(field).and_then(Value::as_i64) {
+                let token_id = format!("relationship.{field}");
+                signals.push(RelationshipSignalView {
+                    id: token_id.clone(),
+                    label: label.to_owned(),
+                    value,
+                    direction: "Toward you".to_owned(),
+                    tone: tone.to_owned(),
+                    token: self.ui_token_view(&token_id, label, tone, color, icon),
+                });
+            }
+        }
+        signals
+    }
+
+    fn ui_relationship_summary(
+        &self,
+        actor_def_name: &str,
+        target_def_name: &str,
+    ) -> Option<RelationshipSummaryView> {
+        if actor_def_name == target_def_name {
+            return None;
+        }
+        let relationship = self
+            .find_relationship_entity(actor_def_name, target_def_name)
+            .or_else(|| self.find_relationship_entity(target_def_name, actor_def_name))?;
+        let data = self
+            .world
+            .entity(relationship)?
+            .components
+            .get("Relationship")?;
+        let trust = data.get("trust").and_then(Value::as_i64);
+        let familiarity = data.get("familiarity").and_then(Value::as_i64);
+        let respect = data.get("respect").and_then(Value::as_i64);
+        let best = [trust, familiarity, respect]
+            .into_iter()
+            .flatten()
+            .max()
+            .unwrap_or(0);
+        let label = if best >= 60 {
+            "Close".to_owned()
+        } else if best >= 25 {
+            "Familiar".to_owned()
+        } else {
+            "Distant".to_owned()
+        };
+        Some(RelationshipSummaryView {
+            trust,
+            familiarity,
+            respect,
+            label,
+        })
+    }
+
+    fn ui_person_facts(&self, inspection: &EntityInspectionView) -> Vec<LabelValueView> {
+        let mut facts = Vec::new();
+        if let Some(traits) = inspection_string_list(inspection, "StudentProfile", "traits") {
+            if !traits.is_empty() {
+                facts.push(LabelValueView {
+                    label: "Traits".to_owned(),
+                    value: traits.join(", "),
+                });
+            }
+        }
+        for (component, field, label) in [
+            ("StudentState", "energy", "Energy"),
+            ("StudentState", "stress", "Stress"),
+            ("Academics", "math", "Math"),
+            ("Academics", "science", "Science"),
+            ("Academics", "literature", "Literature"),
+        ] {
+            if let Some(value) = inspection_i64(inspection, component, field) {
+                facts.push(LabelValueView {
+                    label: label.to_owned(),
+                    value: value.to_string(),
+                });
+            }
+        }
+        facts
+    }
+
+    fn ui_memories_for_person(
+        &self,
+        actor_def_name: &str,
+        inspection: &EntityInspectionView,
+    ) -> Vec<String> {
+        let mut memories = Vec::new();
+        if let Some(location) = &inspection.parent_location {
+            memories.push(format!(
+                "You know them from around {}.",
+                location.display_name
+            ));
+        }
+        if self
+            .ui_relationship_summary(actor_def_name, &inspection.def_name)
+            .is_some()
+        {
+            memories.push("You have a personal history with them.".to_owned());
+        }
+        memories
+    }
+
+    fn ui_current_situation_for_person(
+        &self,
+        actor_def_name: &str,
+        inspection: &EntityInspectionView,
+    ) -> std::result::Result<Option<String>, ApiErrorView> {
+        for rumor in self.known_rumor_summaries_for_actor(actor_def_name)? {
+            if rumor
+                .subject
+                .as_ref()
+                .is_some_and(|subject| subject.def_name == inspection.def_name)
+            {
+                return Ok(Some(format!("Connected to {}.", rumor.display_name)));
+            }
+        }
+        Ok(None)
+    }
+
+    fn ui_local_hooks_for_place(
+        &self,
+        actor_def_name: &str,
+        inspection: &EntityInspectionView,
+    ) -> std::result::Result<Vec<String>, ApiErrorView> {
+        let mut hooks = Vec::new();
+        for rumor in self.known_rumor_summaries_for_actor(actor_def_name)? {
+            if rumor
+                .location
+                .as_ref()
+                .is_some_and(|location| location.def_name == inspection.def_name)
+            {
+                hooks.push(format!("Rumor lead: {}", rumor.display_name));
+            }
+        }
+        Ok(hooks)
+    }
+
+    fn ui_connected_places_for(&self, inspection: &EntityInspectionView) -> Vec<UiEntityLinkView> {
+        let mut places = Vec::new();
+        if let Some(parent) = &inspection.parent_location {
+            push_unique_ui_link(&mut places, self.ui_link_from_reference(parent));
+        }
+        for child in &inspection.children {
+            if self.ui_page_kind_for_reference(child) == "place" {
+                push_unique_ui_link(&mut places, self.ui_link_from_reference(child));
+            }
+        }
+        places
+    }
+
+    fn ui_rumor_section_for(
+        &self,
+        inspection: &EntityInspectionView,
+    ) -> Option<RumorPageSectionView> {
+        let heat = inspection_i64(inspection, "Rumor", "heat");
+        let credibility = inspection_i64(inspection, "Rumor", "credibility");
+        let subject = inspection_string(inspection, "Rumor", "subjectID")
+            .map(|def_name| self.ui_entity_link_view(&def_name));
+        let location = inspection_string(inspection, "Rumor", "locationID")
+            .map(|def_name| self.ui_entity_link_view(&def_name));
+        Some(RumorPageSectionView {
+            heat,
+            credibility,
+            subject,
+            location,
+            recent_spread: Vec::new(),
+        })
+    }
+
+    fn ui_subject_progress(
+        &self,
+        actor_def_name: &str,
+        inspection: &EntityInspectionView,
+    ) -> Vec<LabelValueView> {
+        let subject_key = inspection
+            .display_name
+            .to_ascii_lowercase()
+            .replace(' ', "_");
+        self.component_i64(actor_def_name, "Academics", &subject_key)
+            .map(|value| {
+                vec![LabelValueView {
+                    label: "Current progress".to_owned(),
+                    value: value.to_string(),
+                }]
+            })
+            .unwrap_or_default()
+    }
+
+    fn ui_generic_facts(&self, inspection: &EntityInspectionView) -> Vec<LabelValueView> {
+        let mut facts = Vec::new();
+        if !inspection.tags.is_empty() {
+            facts.push(LabelValueView {
+                label: "Known tags".to_owned(),
+                value: inspection
+                    .tags
+                    .iter()
+                    .map(|tag| ui_label(tag))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            });
+        }
+        if let Some(location) = &inspection.parent_location {
+            facts.push(LabelValueView {
+                label: "Location".to_owned(),
+                value: location.display_name.clone(),
+            });
+        }
+        facts
+    }
+
+    fn component_value(
+        &self,
+        entity_def_name: &str,
+        component_name: &str,
+        field: &str,
+    ) -> Option<&Value> {
+        self.world
+            .entity_for_def(entity_def_name)?
+            .components
+            .get(component_name)?
+            .get(field)
+    }
+
+    fn component_i64(
+        &self,
+        entity_def_name: &str,
+        component_name: &str,
+        field: &str,
+    ) -> Option<i64> {
+        self.component_value(entity_def_name, component_name, field)
+            .and_then(Value::as_i64)
     }
 
     fn relationship_views_for(&self, entity_def_name: &str) -> Vec<RelationshipInspectionView> {
@@ -2760,6 +6763,37 @@ impl LoadedGame {
         }
     }
 
+    fn known_rumor_view(
+        &self,
+        topic: &KnowledgeTopicDefinition,
+        rumor_def_name: &str,
+    ) -> Option<KnownRumorView> {
+        let rumor_entity = self.world.entity_for_def(rumor_def_name)?;
+        let rumor = rumor_entity.components.get("Rumor")?;
+        let subject = rumor
+            .get("subjectID")
+            .and_then(Value::as_str)
+            .map(|def_name| self.entity_reference_view(def_name));
+        let location = rumor
+            .get("locationID")
+            .and_then(Value::as_str)
+            .map(|def_name| self.entity_reference_view(def_name));
+
+        Some(KnownRumorView {
+            knowledge_id: topic.knowledge_id.clone(),
+            display_name: topic.display_name.clone(),
+            rumor: self.entity_reference_view(rumor_def_name),
+            subject,
+            location,
+            heat: rumor.get("heat").and_then(Value::as_i64),
+            credibility: rumor.get("credibility").and_then(Value::as_i64),
+            summary: rumor
+                .get("summary")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        })
+    }
+
     fn entity_reference_view(&self, def_name: &str) -> EntityReferenceView {
         if let Some(entity) = self.world.entity_for_def(def_name) {
             EntityReferenceView {
@@ -2798,6 +6832,10 @@ impl LoadedGame {
         let tags = tag_values(&entity.components);
         if tags.contains(&"player") {
             "player"
+        } else if entity.components.contains_key("PopulationGroup")
+            || tags.contains(&"population_group")
+        {
+            "population_group"
         } else if entity.components.contains_key("Relationship") || tags.contains(&"relationship") {
             "relationship"
         } else if entity.components.contains_key("Rumor") || tags.contains(&"rumor") {
@@ -2855,32 +6893,13 @@ impl LoadedGame {
             .actions
             .values()
             .map(|action| {
-                let mut locked_reasons = Vec::new();
-
-                if !self
-                    .world
-                    .matches_target_query(actor_id, target_id, &action.valid_target_query)
-                {
-                    locked_reasons.push(LockedReason {
-                        code: "target_query".to_owned(),
-                        message: "Target does not match action target query.".to_owned(),
-                    });
-                } else {
-                    locked_reasons.extend(self.requirement_locked_reasons(
-                        action,
-                        actor_def_name,
-                        target_def_name,
-                    ));
-                }
-
-                ActionMenuEntry {
-                    action_id: action.action_id.clone(),
-                    display_name: action.display_name.clone(),
-                    category: action.category.clone(),
-                    cost: action.cost.clone(),
-                    is_available: locked_reasons.is_empty(),
-                    locked_reasons,
-                }
+                self.action_menu_entry_for_action(
+                    action,
+                    actor_id,
+                    target_id,
+                    actor_def_name,
+                    target_def_name,
+                )
             })
             .collect();
 
@@ -2889,6 +6908,59 @@ impl LoadedGame {
             target_def_name: target_def_name.to_owned(),
             entries,
         })
+    }
+
+    fn action_menu_entry_for_action(
+        &self,
+        action: &ActionDefinition,
+        actor_id: EntityId,
+        target_id: EntityId,
+        actor_def_name: &str,
+        target_def_name: &str,
+    ) -> ActionMenuEntry {
+        let mut locked_reasons = Vec::new();
+
+        if !self
+            .world
+            .matches_target_query(actor_id, target_id, &action.valid_target_query)
+        {
+            locked_reasons.push(LockedReason {
+                code: "target_query".to_owned(),
+                message: "This action is meant for a different kind of target.".to_owned(),
+            });
+        } else {
+            locked_reasons.extend(self.requirement_locked_reasons(
+                action,
+                actor_def_name,
+                target_def_name,
+            ));
+        }
+
+        ActionMenuEntry {
+            action_id: action.action_id.clone(),
+            display_name: action.display_name.clone(),
+            category: action.category.clone(),
+            presentation: action.presentation.clone(),
+            cost: action.cost.clone(),
+            is_available: locked_reasons.is_empty(),
+            locked_reasons,
+        }
+    }
+
+    fn action_is_available_for_action(
+        &self,
+        action: &ActionDefinition,
+        actor_id: EntityId,
+        target_id: EntityId,
+        actor_def_name: &str,
+        target_def_name: &str,
+    ) -> bool {
+        self.world
+            .matches_target_query(actor_id, target_id, &action.valid_target_query)
+            && action.requirements.iter().all(|requirement| {
+                self.requirement_locked_reason(requirement, actor_def_name, target_def_name)
+                    .is_none()
+            })
     }
 
     pub fn npc_actor_def_names(&self) -> Vec<String> {
@@ -2903,13 +6975,789 @@ impl LoadedGame {
             .collect()
     }
 
+    pub fn simulation_detail_report(
+        &self,
+        player_actor_def_name: &str,
+        player_picks: &[PlanPickInput],
+    ) -> std::result::Result<SimulationDetailReport, NpcPlanningError> {
+        let player = self
+            .world
+            .entity_for_def(player_actor_def_name)
+            .ok_or_else(|| NpcPlanningError::UnknownActor {
+                actor_def_name: player_actor_def_name.to_owned(),
+            })?;
+        let player_tags = tag_values(&player.components);
+        if !player_tags.contains(&"student") {
+            return Err(NpcPlanningError::NonNpcActor {
+                actor_def_name: player_actor_def_name.to_owned(),
+            });
+        }
+
+        let rules =
+            self.simulation_detail_rules()
+                .map_err(|message| NpcPlanningError::PlannerFailed {
+                    actor_def_name: player_actor_def_name.to_owned(),
+                    message,
+                })?;
+        let npc_actor_def_names = self.npc_actor_def_names();
+        let npc_count = npc_actor_def_names.len();
+        let mut candidates = npc_actor_def_names
+            .iter()
+            .map(|actor_def_name| {
+                self.simulation_detail_candidate(
+                    actor_def_name,
+                    player_actor_def_name,
+                    player_picks,
+                    &rules,
+                )
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|message| NpcPlanningError::PlannerFailed {
+                actor_def_name: player_actor_def_name.to_owned(),
+                message,
+            })?;
+
+        let small_world = npc_count <= rules.small_world_full_planning_npc_limit;
+        let mut planned_def_names = IndexMap::<String, ()>::new();
+        if small_world {
+            for def_name in &npc_actor_def_names {
+                planned_def_names.insert(def_name.clone(), ());
+            }
+        } else {
+            let forced = candidates
+                .iter()
+                .filter(|candidate| candidate.forced_planned)
+                .map(|candidate| candidate.actor_def_name.clone())
+                .collect::<Vec<_>>();
+            for def_name in forced {
+                planned_def_names.insert(def_name, ());
+            }
+
+            let mut ranked = candidates
+                .iter()
+                .filter(|candidate| !planned_def_names.contains_key(&candidate.actor_def_name))
+                .collect::<Vec<_>>();
+            ranked.sort_by(|left, right| simulation_detail_candidate_cmp(left, right));
+            for candidate in ranked {
+                if planned_def_names.len() >= rules.active_npc_limit {
+                    break;
+                }
+                planned_def_names.insert(candidate.actor_def_name.clone(), ());
+            }
+        }
+
+        let mut planned_focus_def_names = IndexMap::<String, ()>::new();
+        for candidate in &candidates {
+            if candidate.forced_focus {
+                planned_focus_def_names.insert(candidate.actor_def_name.clone(), ());
+            }
+        }
+        let mut focus_ranked = candidates
+            .iter()
+            .filter(|candidate| {
+                planned_def_names.contains_key(&candidate.actor_def_name)
+                    && !planned_focus_def_names.contains_key(&candidate.actor_def_name)
+            })
+            .collect::<Vec<_>>();
+        focus_ranked.sort_by(|left, right| simulation_detail_candidate_cmp(left, right));
+        for candidate in focus_ranked {
+            if planned_focus_def_names.len() >= rules.focus_npc_limit {
+                break;
+            }
+            if candidate.score > rules.scores.fallback || small_world {
+                planned_focus_def_names.insert(candidate.actor_def_name.clone(), ());
+            }
+        }
+
+        let mut tier_counts = IndexMap::from_iter([
+            ("0".to_owned(), 0usize),
+            ("1".to_owned(), 0usize),
+            ("2".to_owned(), 0usize),
+            ("3".to_owned(), 0usize),
+        ]);
+        let mut estimated_candidate_workload = 0usize;
+        let mut assignments = Vec::with_capacity(candidates.len());
+        for candidate in candidates.drain(..) {
+            let is_planned = planned_def_names.contains_key(&candidate.actor_def_name);
+            let mut tier = if is_planned { 2 } else { 0 };
+            if planned_focus_def_names.contains_key(&candidate.actor_def_name) {
+                tier = 3;
+            } else if !is_planned
+                && (candidate.minimum_tier >= 1
+                    || candidate.score > rules.scores.fallback
+                    || candidate.reasons.len() > 1)
+            {
+                tier = 1;
+            }
+            tier = tier.max(candidate.minimum_tier);
+            if is_planned {
+                estimated_candidate_workload += candidate.estimated_candidate_workload;
+            }
+            if let Some(count) = tier_counts.get_mut(&tier.to_string()) {
+                *count += 1;
+            }
+            assignments.push(SimulationDetailAssignment {
+                actor: self.entity_reference_view(&candidate.actor_def_name),
+                tier,
+                is_planned,
+                score: candidate.score,
+                reasons: candidate.reasons,
+            });
+        }
+
+        assignments.sort_by(|left, right| {
+            right
+                .tier
+                .cmp(&left.tier)
+                .then_with(|| right.score.cmp(&left.score))
+                .then_with(|| left.actor.def_name.cmp(&right.actor.def_name))
+        });
+
+        Ok(SimulationDetailReport {
+            player: self.entity_reference_view(player_actor_def_name),
+            npc_count,
+            planned_npc_count: planned_def_names.len(),
+            tier_counts,
+            assignments,
+            estimated_candidate_workload,
+        })
+    }
+
+    pub fn active_npc_actor_def_names(
+        &self,
+        player_actor_def_name: &str,
+        player_picks: &[PlanPickInput],
+    ) -> std::result::Result<Vec<String>, NpcPlanningError> {
+        let report = self.simulation_detail_report(player_actor_def_name, player_picks)?;
+        let planned = report
+            .assignments
+            .iter()
+            .filter(|assignment| assignment.is_planned)
+            .map(|assignment| assignment.actor.def_name.as_str())
+            .collect::<HashSet<_>>();
+
+        Ok(self
+            .npc_actor_def_names()
+            .into_iter()
+            .filter(|def_name| planned.contains(def_name.as_str()))
+            .collect())
+    }
+
+    pub fn build_active_npc_weekly_plans(
+        &self,
+        player_actor_def_name: &str,
+        player_picks: &[PlanPickInput],
+    ) -> std::result::Result<Vec<NpcWeeklyPlan>, NpcPlanningError> {
+        let active_actor_def_names =
+            self.active_npc_actor_def_names(player_actor_def_name, player_picks)?;
+        let plans = active_actor_def_names
+            .into_par_iter()
+            .map(|actor_def_name| self.build_npc_weekly_plan(&actor_def_name))
+            .collect::<Vec<_>>();
+
+        plans.into_iter().collect()
+    }
+
+    fn npc_candidate_def_names_for_action(
+        &self,
+        action: &ActionDefinition,
+        actor_def_name: &str,
+        current_travel_node: Option<&str>,
+        travel_rules: &TravelRules,
+        target_travel_nodes: &IndexMap<String, Option<String>>,
+        diagnostics: &mut Vec<NpcCandidateProviderDiagnostic>,
+    ) -> Vec<String> {
+        let sources = self.npc_candidate_provider_sources(action);
+        let mut seen = IndexMap::<String, ()>::new();
+        let mut candidates = Vec::new();
+
+        for source in sources {
+            let source_name = source.source.clone();
+            let mut source_candidates = self.npc_candidate_source_def_names(
+                actor_def_name,
+                &source,
+                current_travel_node,
+                travel_rules,
+                target_travel_nodes,
+            );
+            source_candidates.retain(|def_name| {
+                self.world
+                    .entity_for_def(def_name)
+                    .is_some_and(|entity| npc_candidate_matches_source_filters(entity, &source))
+            });
+            if let Some(max_candidates) = source.max_candidates {
+                source_candidates.truncate(max_candidates);
+            }
+
+            let mut added_count = 0;
+            for def_name in source_candidates {
+                if seen.contains_key(&def_name) {
+                    continue;
+                }
+                seen.insert(def_name.clone(), ());
+                candidates.push(def_name);
+                added_count += 1;
+            }
+
+            record_npc_candidate_provider_diagnostic(
+                diagnostics,
+                &action.action_id,
+                &source_name,
+                added_count,
+            );
+        }
+
+        candidates
+    }
+
+    fn npc_candidate_provider_sources(
+        &self,
+        action: &ActionDefinition,
+    ) -> Vec<NpcCandidateProviderSource> {
+        if let Some(provider) = &action.npc_candidate_provider {
+            return provider.sources.clone();
+        }
+
+        if action.valid_target_query.target.as_deref() == Some("self") {
+            return vec![NpcCandidateProviderSource {
+                source: "self".to_owned(),
+                ..NpcCandidateProviderSource::default()
+            }];
+        }
+
+        if let Some(target_def_name) = action
+            .valid_target_query
+            .target
+            .as_ref()
+            .filter(|target| target.as_str() != "self")
+        {
+            return vec![NpcCandidateProviderSource {
+                source: "fixedDefNames".to_owned(),
+                fixed_def_names: vec![target_def_name.clone()],
+                ..NpcCandidateProviderSource::default()
+            }];
+        }
+
+        vec![NpcCandidateProviderSource {
+            source: "fallbackAllEntities".to_owned(),
+            ..NpcCandidateProviderSource::default()
+        }]
+    }
+
+    fn npc_candidate_source_def_names(
+        &self,
+        actor_def_name: &str,
+        source: &NpcCandidateProviderSource,
+        current_travel_node: Option<&str>,
+        travel_rules: &TravelRules,
+        target_travel_nodes: &IndexMap<String, Option<String>>,
+    ) -> Vec<String> {
+        match npc_candidate_provider_source_kind(&source.source) {
+            Some(NpcCandidateProviderSourceKind::SelfTarget) => vec![actor_def_name.to_owned()],
+            Some(NpcCandidateProviderSourceKind::FixedDefNames) => source.fixed_def_names.clone(),
+            Some(NpcCandidateProviderSourceKind::ByTags) => {
+                if let Some(tag) = source.all_tags.first() {
+                    return collect_npc_candidate_def_names(
+                        self.world
+                            .entities_with_tag(tag)
+                            .iter()
+                            .filter_map(|entity_id| self.world.entity(*entity_id)),
+                        source,
+                    );
+                }
+                if !source.any_tags.is_empty() {
+                    let mut seen = IndexMap::<String, ()>::new();
+                    let mut candidates = Vec::new();
+                    for tag in &source.any_tags {
+                        for entity_id in self.world.entities_with_tag(tag) {
+                            let Some(entity) = self.world.entity(*entity_id) else {
+                                continue;
+                            };
+                            if seen.contains_key(&entity.def_name) {
+                                continue;
+                            }
+                            if !npc_candidate_matches_source_filters(entity, source) {
+                                continue;
+                            }
+                            seen.insert(entity.def_name.clone(), ());
+                            candidates.push(entity.def_name.clone());
+                            if source
+                                .max_candidates
+                                .is_some_and(|max_candidates| candidates.len() >= max_candidates)
+                            {
+                                return candidates;
+                            }
+                        }
+                    }
+                    return candidates;
+                }
+                collect_npc_candidate_def_names(self.world.entities.iter(), source)
+            }
+            Some(NpcCandidateProviderSourceKind::SameLocation) => {
+                let Some(actor) = self.world.entity_for_def(actor_def_name) else {
+                    return Vec::new();
+                };
+                let Some(parent_def_name) = location_parent_id_from_components(&actor.components)
+                else {
+                    return Vec::new();
+                };
+                collect_npc_candidate_def_names(
+                    self.world
+                        .children_of(parent_def_name)
+                        .iter()
+                        .filter_map(|entity_id| self.world.entity(*entity_id)),
+                    source,
+                )
+            }
+            Some(NpcCandidateProviderSourceKind::RelationshipTargets) => self
+                .world
+                .relationships_from(actor_def_name)
+                .iter()
+                .filter_map(|entity_id| {
+                    let relationship = self
+                        .world
+                        .entity(*entity_id)?
+                        .components
+                        .get("Relationship")?;
+                    let source_def_name = relationship.get("sourceID").and_then(Value::as_str)?;
+                    let target_def_name = relationship.get("targetID").and_then(Value::as_str)?;
+                    if source_def_name != actor_def_name {
+                        return None;
+                    }
+                    self.world.entity_for_def(target_def_name)
+                })
+                .filter(|entity| npc_candidate_matches_source_filters(entity, source))
+                .take(source.max_candidates.unwrap_or(usize::MAX))
+                .map(|entity| entity.def_name.clone())
+                .collect(),
+            Some(NpcCandidateProviderSourceKind::NearbyTravel) => {
+                let Some(from_travel_node) = current_travel_node else {
+                    return Vec::new();
+                };
+                let max_weekly_actions = source.max_weekly_travel_actions.unwrap_or(1);
+                let mut travel_node_candidates = Vec::<(u64, String)>::new();
+                for entity_id in self.world.entities_with_component("TravelNode") {
+                    let Some(entity) = self.world.entity(*entity_id) else {
+                        continue;
+                    };
+                    let Ok(Some(travel)) =
+                        self.shortest_travel_path(from_travel_node, &entity.def_name, travel_rules)
+                    else {
+                        continue;
+                    };
+                    if travel.weekly_action_cost <= max_weekly_actions {
+                        travel_node_candidates
+                            .push((travel.weekly_action_cost, entity.def_name.clone()));
+                    }
+                }
+                travel_node_candidates
+                    .sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+                let mut seen = IndexMap::<String, ()>::new();
+                let mut candidates = Vec::new();
+                for (_, travel_node_def_name) in travel_node_candidates {
+                    if let Some(entity) = self.world.entity_for_def(&travel_node_def_name) {
+                        if !seen.contains_key(&travel_node_def_name)
+                            && npc_candidate_matches_source_filters(entity, source)
+                        {
+                            seen.insert(travel_node_def_name.clone(), ());
+                            candidates.push(travel_node_def_name.clone());
+                        }
+                    }
+                    if source
+                        .max_candidates
+                        .is_some_and(|max_candidates| candidates.len() >= max_candidates)
+                    {
+                        break;
+                    }
+                    if !seen.contains_key(&travel_node_def_name) {
+                        seen.insert(travel_node_def_name.clone(), ());
+                    }
+                    for child_id in self.world.children_of(&travel_node_def_name) {
+                        let Some(child) = self.world.entity(*child_id) else {
+                            continue;
+                        };
+                        if seen.contains_key(&child.def_name) {
+                            continue;
+                        }
+                        if !npc_candidate_matches_source_filters(child, source) {
+                            continue;
+                        }
+                        seen.insert(child.def_name.clone(), ());
+                        candidates.push(child.def_name.clone());
+                        if source
+                            .max_candidates
+                            .is_some_and(|max_candidates| candidates.len() >= max_candidates)
+                        {
+                            break;
+                        }
+                    }
+                }
+                if candidates.is_empty() {
+                    self.world
+                        .entities
+                        .iter()
+                        .filter_map(|entity| {
+                            let target_travel_node = target_travel_nodes
+                                .get(&entity.def_name)
+                                .cloned()
+                                .unwrap_or_else(|| self.travel_node_for_entity(&entity.def_name))?;
+                            (target_travel_node == from_travel_node
+                                && npc_candidate_matches_source_filters(entity, source))
+                            .then(|| entity.def_name.clone())
+                        })
+                        .take(source.max_candidates.unwrap_or(usize::MAX))
+                        .collect()
+                } else {
+                    candidates
+                }
+            }
+            None => self
+                .world
+                .entities
+                .iter()
+                .map(|entity| entity.def_name.clone())
+                .collect(),
+        }
+    }
+
+    fn simulation_detail_rules(&self) -> std::result::Result<SimulationDetailRules, String> {
+        simulation_detail_rules_from_configs(&self.configs)
+    }
+
+    fn simulation_detail_candidate(
+        &self,
+        actor_def_name: &str,
+        player_actor_def_name: &str,
+        player_picks: &[PlanPickInput],
+        rules: &SimulationDetailRules,
+    ) -> std::result::Result<SimulationDetailCandidate, String> {
+        let actor = self
+            .world
+            .entity_for_def(actor_def_name)
+            .ok_or_else(|| format!("unknown NPC actor `{actor_def_name}`"))?;
+        let mut reasons = Vec::new();
+        let mut score = 0;
+        let mut minimum_tier = simulation_detail_minimum_tier(actor)?;
+        let mut forced_planned = simulation_detail_force_planned(actor)?;
+        let mut forced_focus = false;
+
+        if forced_planned {
+            push_simulation_detail_reason(
+                &mut reasons,
+                "force_planned",
+                "SimulationDetail.forcePlanned keeps this actor in full weekly planning.",
+                rules.scores.forced,
+            );
+            score += rules.scores.forced;
+        }
+
+        if let Some(tier) = minimum_tier {
+            push_simulation_detail_reason(
+                &mut reasons,
+                "minimum_tier",
+                format!("SimulationDetail.minimumTier requests tier {tier}."),
+                rules.scores.minimum_tier,
+            );
+            score += rules.scores.minimum_tier;
+            if tier >= 2 {
+                forced_planned = true;
+            }
+            if tier >= 3 {
+                forced_focus = true;
+            }
+        } else {
+            minimum_tier = Some(0);
+        }
+
+        if player_picks
+            .iter()
+            .any(|pick| pick.target_def_name == actor_def_name)
+        {
+            forced_planned = true;
+            forced_focus = true;
+            push_simulation_detail_reason(
+                &mut reasons,
+                "player_pick_target",
+                "The player directly targeted this actor in the draft week.",
+                rules.scores.player_pick_target,
+            );
+            score += rules.scores.player_pick_target;
+        }
+
+        if self.same_location(actor_def_name, player_actor_def_name) {
+            push_simulation_detail_reason(
+                &mut reasons,
+                "same_location",
+                "This actor starts in the same physical location as the player.",
+                rules.scores.same_location,
+            );
+            score += rules.scores.same_location;
+        }
+
+        if let Some(max_value) = self.max_relationship_field_between(
+            player_actor_def_name,
+            actor_def_name,
+            &rules.relationship_fields,
+        ) {
+            if max_value >= rules.player_relationship_minimum {
+                let reason_score = rules.scores.player_relationship + max_value.min(100);
+                push_simulation_detail_reason(
+                    &mut reasons,
+                    "player_relationship",
+                    format!("Existing relationship with the player has notable value {max_value}."),
+                    reason_score,
+                );
+                score += reason_score;
+            }
+        }
+
+        if let Some(max_value) =
+            self.max_relationship_field_for_actor(actor_def_name, &rules.relationship_fields)
+        {
+            if max_value >= rules.high_relationship_minimum {
+                let reason_score = rules.scores.high_relationship + max_value.min(100);
+                push_simulation_detail_reason(
+                    &mut reasons,
+                    "high_relationship",
+                    format!("This actor has a high-value relationship field of {max_value}."),
+                    reason_score,
+                );
+                score += reason_score;
+            }
+        }
+
+        if self.actor_has_story_relevance(actor_def_name, &rules.story_tags) {
+            push_simulation_detail_reason(
+                &mut reasons,
+                "story_relevance",
+                "This actor is connected to a configured story or rumor signal.",
+                rules.scores.story_tag,
+            );
+            score += rules.scores.story_tag;
+        }
+
+        if self.shares_player_group(actor_def_name, player_actor_def_name) {
+            push_simulation_detail_reason(
+                &mut reasons,
+                "group_overlap",
+                "This actor shares a club or group marker with the player.",
+                rules.scores.club_overlap,
+            );
+            score += rules.scores.club_overlap;
+        }
+
+        push_simulation_detail_reason(
+            &mut reasons,
+            "fallback",
+            "Deterministic fallback priority.",
+            rules.scores.fallback,
+        );
+        score += rules.scores.fallback;
+
+        Ok(SimulationDetailCandidate {
+            actor_def_name: actor_def_name.to_owned(),
+            minimum_tier: minimum_tier.unwrap_or(0),
+            forced_planned,
+            forced_focus,
+            score,
+            estimated_candidate_workload: self.estimate_npc_candidate_workload(actor_def_name),
+            reasons,
+        })
+    }
+
+    fn same_location(&self, left_def_name: &str, right_def_name: &str) -> bool {
+        let left_parent = self
+            .world
+            .entity_for_def(left_def_name)
+            .and_then(|entity| location_parent_id_from_components(&entity.components));
+        let right_parent = self
+            .world
+            .entity_for_def(right_def_name)
+            .and_then(|entity| location_parent_id_from_components(&entity.components));
+        left_parent.is_some() && left_parent == right_parent
+    }
+
+    fn max_relationship_field_between(
+        &self,
+        left_def_name: &str,
+        right_def_name: &str,
+        fields: &[String],
+    ) -> Option<i64> {
+        let mut seen = HashSet::new();
+        [
+            self.find_relationship_entity(left_def_name, right_def_name),
+            self.find_relationship_entity(right_def_name, left_def_name),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|entity_id| {
+            if !seen.insert(entity_id) {
+                return None;
+            }
+            self.world
+                .entity(entity_id)
+                .and_then(|entity| entity.components.get("Relationship"))
+                .and_then(|relationship| max_relationship_field_value(relationship, fields))
+        })
+        .max()
+    }
+
+    fn max_relationship_field_for_actor(
+        &self,
+        actor_def_name: &str,
+        fields: &[String],
+    ) -> Option<i64> {
+        let mut seen = HashSet::new();
+        self.world
+            .relationships_from(actor_def_name)
+            .iter()
+            .chain(self.world.relationships_to(actor_def_name).iter())
+            .filter_map(|entity_id| {
+                if !seen.insert(*entity_id) {
+                    return None;
+                }
+                self.world
+                    .entity(*entity_id)
+                    .and_then(|entity| entity.components.get("Relationship"))
+                    .and_then(|relationship| max_relationship_field_value(relationship, fields))
+            })
+            .max()
+    }
+
+    fn actor_has_story_relevance(&self, actor_def_name: &str, story_tags: &[String]) -> bool {
+        let Some(actor) = self.world.entity_for_def(actor_def_name) else {
+            return false;
+        };
+        let actor_tags = tag_values(&actor.components);
+        if story_tags
+            .iter()
+            .any(|tag| actor_tags.contains(&tag.as_str()))
+        {
+            return true;
+        }
+        if actor
+            .components
+            .get("SimulationDetail")
+            .and_then(|detail| detail.get("storyFocus"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        self.world.entities.iter().any(|entity| {
+            entity
+                .components
+                .get("Rumor")
+                .and_then(|rumor| rumor.get("subjectID"))
+                .and_then(Value::as_str)
+                .is_some_and(|subject| subject == actor_def_name)
+        })
+    }
+
+    fn shares_player_group(&self, actor_def_name: &str, player_actor_def_name: &str) -> bool {
+        let actor_group = self
+            .world
+            .entity_for_def(actor_def_name)
+            .and_then(|entity| student_profile_club_id(&entity.components));
+        let player_group = self
+            .world
+            .entity_for_def(player_actor_def_name)
+            .and_then(|entity| student_profile_club_id(&entity.components));
+        if actor_group.is_some() && actor_group == player_group {
+            return true;
+        }
+
+        let Some(actor) = self.world.entity_for_def(actor_def_name) else {
+            return false;
+        };
+        let Some(player) = self.world.entity_for_def(player_actor_def_name) else {
+            return false;
+        };
+        let actor_tags = tag_values(&actor.components);
+        let player_tags = tag_values(&player.components);
+        actor_tags.iter().any(|tag| {
+            !matches!(*tag, "student" | "player" | "classmate" | "generated")
+                && player_tags.contains(tag)
+        })
+    }
+
+    fn estimate_npc_candidate_workload(&self, actor_def_name: &str) -> usize {
+        let current_travel_node = self.travel_node_for_entity(actor_def_name);
+        self.actions
+            .values()
+            .map(|action| {
+                self.npc_candidate_provider_sources(action)
+                    .iter()
+                    .map(|source| {
+                        self.estimate_npc_candidate_source_workload(
+                            actor_def_name,
+                            source,
+                            current_travel_node.as_deref(),
+                        )
+                    })
+                    .sum::<usize>()
+                    .max(1)
+            })
+            .sum()
+    }
+
+    fn estimate_npc_candidate_source_workload(
+        &self,
+        actor_def_name: &str,
+        source: &NpcCandidateProviderSource,
+        current_travel_node: Option<&str>,
+    ) -> usize {
+        let unlimited = usize::MAX;
+        let estimate = match npc_candidate_provider_source_kind(&source.source) {
+            Some(NpcCandidateProviderSourceKind::SelfTarget) => 1,
+            Some(NpcCandidateProviderSourceKind::FixedDefNames) => source.fixed_def_names.len(),
+            Some(NpcCandidateProviderSourceKind::ByTags) => {
+                if let Some(tag) = source.all_tags.first() {
+                    self.world.entities_with_tag(tag).len()
+                } else if !source.any_tags.is_empty() {
+                    source
+                        .any_tags
+                        .iter()
+                        .map(|tag| self.world.entities_with_tag(tag).len())
+                        .sum()
+                } else {
+                    self.world.entities.len()
+                }
+            }
+            Some(NpcCandidateProviderSourceKind::SameLocation) => self
+                .world
+                .entity_for_def(actor_def_name)
+                .and_then(|entity| location_parent_id_from_components(&entity.components))
+                .map(|parent| self.world.children_of(parent).len())
+                .unwrap_or(0),
+            Some(NpcCandidateProviderSourceKind::RelationshipTargets) => {
+                self.world.relationships_from(actor_def_name).len()
+            }
+            Some(NpcCandidateProviderSourceKind::NearbyTravel) => {
+                if current_travel_node.is_some() {
+                    self.world.entities_with_component("TravelNode").len()
+                } else {
+                    0
+                }
+            }
+            None => self.world.entities.len(),
+        };
+
+        estimate.min(source.max_candidates.unwrap_or(unlimited))
+    }
+
     pub fn build_npc_weekly_plans(
         &self,
     ) -> std::result::Result<Vec<NpcWeeklyPlan>, NpcPlanningError> {
-        self.npc_actor_def_names()
+        let plans = self
+            .npc_actor_def_names()
             .into_iter()
+            .collect::<Vec<_>>()
+            .into_par_iter()
             .map(|actor_def_name| self.build_npc_weekly_plan(&actor_def_name))
-            .collect()
+            .collect::<Vec<_>>();
+
+        plans.into_iter().collect()
     }
 
     pub fn build_npc_weekly_plan(
@@ -2921,6 +7769,12 @@ impl LoadedGame {
                 actor_def_name: actor_def_name.to_owned(),
             }
         })?;
+        let actor_id = self
+            .world
+            .entity_id_for_def(actor_def_name)
+            .ok_or_else(|| NpcPlanningError::UnknownActor {
+                actor_def_name: actor_def_name.to_owned(),
+            })?;
         let actor_tags = tag_values(&actor.components);
         if !actor_tags.contains(&"student") || actor_tags.contains(&"player") {
             return Err(NpcPlanningError::NonNpcActor {
@@ -2930,63 +7784,125 @@ impl LoadedGame {
 
         let mut picks = Vec::new();
         let mut selected_candidate_scores = Vec::new();
+        let mut provider_diagnostics = Vec::new();
         let mut considered_candidate_count = 0;
+        let mut used = 0;
+        let mut validation_game = self.clone();
+        let mut current_travel_node = self.travel_node_for_entity(actor_def_name);
+        let travel_rules = match self.travel_rules() {
+            Ok(travel_rules) => travel_rules,
+            Err(message) => {
+                if self.configs.contains_key("core.travel_rules") {
+                    return Err(NpcPlanningError::PlannerFailed {
+                        actor_def_name: actor_def_name.to_owned(),
+                        message,
+                    });
+                }
+                default_travel_rules()
+            }
+        };
         let max_slots = self.weekly_action_budget() as usize;
+        let budget = self.weekly_action_budget();
         let scored_actions = self
             .actions
             .values()
-            .map(|action| NpcAiScoring::from_action(action).map(|scoring| (action, scoring)))
+            .map(|action| {
+                let action_weekly_cost =
+                    weekly_action_cost(action).ok_or_else(|| NpcPlanningError::PlannerFailed {
+                        actor_def_name: actor_def_name.to_owned(),
+                        message: format!(
+                            "action {} has invalid or missing cost.weeklyActions",
+                            action.action_id
+                        ),
+                    })?;
+                NpcAiScoring::from_action(action)
+                    .map(|scoring| (action, scoring, action_weekly_cost))
+            })
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let target_travel_nodes = self
+            .world
+            .entities
+            .iter()
+            .map(|entity| {
+                (
+                    entity.def_name.clone(),
+                    self.travel_node_for_entity(&entity.def_name),
+                )
+            })
+            .collect::<IndexMap<_, _>>();
 
         for _ in 0..max_slots {
             let mut best_candidate = None::<NpcCandidate>;
+            let slot = picks.len() + 1;
 
-            for (action, scoring) in &scored_actions {
-                for target in &self.world.entities {
-                    let menu =
-                        self.action_menu(actor_def_name, &target.def_name)
-                            .map_err(|error| NpcPlanningError::PlannerFailed {
-                                actor_def_name: actor_def_name.to_owned(),
-                                message: error.to_string(),
-                            })?;
-                    let Some(menu_entry) = menu
-                        .entries
-                        .iter()
-                        .find(|entry| entry.action_id == action.action_id)
+            for (action, scoring, action_weekly_cost) in &scored_actions {
+                let candidate_def_names = validation_game.npc_candidate_def_names_for_action(
+                    action,
+                    actor_def_name,
+                    current_travel_node.as_deref(),
+                    &travel_rules,
+                    &target_travel_nodes,
+                    &mut provider_diagnostics,
+                );
+
+                for target_def_name in candidate_def_names {
+                    let Some(target_id) = validation_game.world.entity_id_for_def(&target_def_name)
                     else {
                         continue;
                     };
-                    if !menu_entry.is_available {
+                    if validation_game.world.entity(target_id).is_none() {
+                        continue;
+                    }
+                    if !validation_game.action_is_available_for_action(
+                        action,
+                        actor_id,
+                        target_id,
+                        actor_def_name,
+                        &target_def_name,
+                    ) {
                         continue;
                     }
 
                     considered_candidate_count += 1;
+                    let Ok(travel_plan) = validation_game.travel_for_plan_entry(
+                        slot,
+                        action,
+                        actor_def_name,
+                        &target_def_name,
+                        current_travel_node.as_deref(),
+                        &travel_rules,
+                        Some(&target_travel_nodes),
+                    ) else {
+                        continue;
+                    };
+                    let travel_weekly_cost = travel_plan
+                        .travel
+                        .as_ref()
+                        .map(|travel| travel.weekly_action_cost)
+                        .unwrap_or(0);
+                    let total_weekly_cost = *action_weekly_cost + travel_weekly_cost;
+                    if used + total_weekly_cost > budget {
+                        continue;
+                    }
+
                     let score = self.score_npc_candidate(
                         &scoring,
                         &action.action_id,
                         actor_def_name,
-                        &target.def_name,
+                        &target_def_name,
                         &picks,
                     );
-                    let mut tentative_picks = picks.clone();
-                    tentative_picks.push(PlanPickInput {
-                        action_id: action.action_id.clone(),
-                        target_def_name: target.def_name.clone(),
-                    });
-                    let tentative_plan = self.build_weekly_plan(actor_def_name, &tentative_picks);
-                    if !tentative_plan.is_valid {
-                        continue;
-                    }
-                    let Some(plan_entry) = tentative_plan.entries.last() else {
-                        continue;
-                    };
                     let candidate = NpcCandidate {
                         action_id: action.action_id.clone(),
                         display_name: action.display_name.clone(),
-                        target_def_name: target.def_name.clone(),
-                        target_name: self.entity_label(&target.def_name).to_owned(),
+                        target_def_name: target_def_name.clone(),
+                        target_name: self.entity_label(&target_def_name).to_owned(),
                         score,
-                        total_weekly_cost: plan_entry.total_weekly_cost,
+                        action_weekly_cost: *action_weekly_cost,
+                        travel_weekly_cost,
+                        total_weekly_cost,
+                        travel: travel_plan.travel,
+                        next_travel_node: travel_plan.next_travel_node,
                     };
 
                     if best_candidate
@@ -3007,6 +7923,25 @@ impl LoadedGame {
                 action_id: best_candidate.action_id.clone(),
                 target_def_name: best_candidate.target_def_name.clone(),
             });
+            used += best_candidate.total_weekly_cost;
+            if let Some(next_travel_node) = best_candidate.next_travel_node.clone() {
+                current_travel_node = Some(next_travel_node);
+            }
+            validation_game.apply_plan_entry_state_for_future_validation(
+                actor_def_name,
+                &WeeklyPlanEntry {
+                    slot,
+                    action_id: best_candidate.action_id.clone(),
+                    display_name: best_candidate.display_name.clone(),
+                    target_def_name: best_candidate.target_def_name.clone(),
+                    target_name: best_candidate.target_name.clone(),
+                    weekly_action_cost: best_candidate.action_weekly_cost,
+                    action_weekly_cost: best_candidate.action_weekly_cost,
+                    travel_weekly_cost: best_candidate.travel_weekly_cost,
+                    total_weekly_cost: best_candidate.total_weekly_cost,
+                    travel: best_candidate.travel.clone(),
+                },
+            );
             selected_candidate_scores.push(NpcPlanSelection {
                 slot,
                 action_id: best_candidate.action_id,
@@ -3033,6 +7968,7 @@ impl LoadedGame {
             plan,
             considered_candidate_count,
             selected_candidate_scores,
+            provider_diagnostics,
         })
     }
 
@@ -3041,13 +7977,43 @@ impl LoadedGame {
         player_actor_def_name: &str,
         player_picks: &[PlanPickInput],
     ) -> std::result::Result<WeeklySchedule, WeeklyScheduleError> {
+        self.build_weekly_schedule_observed(player_actor_def_name, player_picks, &mut |_| {})
+    }
+
+    pub fn build_weekly_schedule_observed<F>(
+        &self,
+        player_actor_def_name: &str,
+        player_picks: &[PlanPickInput],
+        progress: &mut F,
+    ) -> std::result::Result<WeeklySchedule, WeeklyScheduleError>
+    where
+        F: FnMut(ResolveWeekProgress),
+    {
+        progress(ResolveWeekProgress::new(
+            ResolveWeekProgressPhase::ValidatingPlan,
+            "Validating the weekly plan...",
+        ));
         let player_plan = self.build_weekly_plan(player_actor_def_name, player_picks);
         if !player_plan.is_valid {
             return Err(WeeklyScheduleError::InvalidPlayerPlan { plan: player_plan });
         }
 
+        progress(ResolveWeekProgress::new(
+            ResolveWeekProgressPhase::SelectingSimulationDetail,
+            "Selecting who needs full simulation detail...",
+        ));
+        let simulation_detail_report = self
+            .simulation_detail_report(player_actor_def_name, player_picks)
+            .map_err(|source| WeeklyScheduleError::NpcPlanning { source })?;
+        progress(ResolveWeekProgress::new(
+            ResolveWeekProgressPhase::PlanningNpcs,
+            format!(
+                "Planning weeks for {} active NPCs...",
+                simulation_detail_report.planned_npc_count
+            ),
+        ));
         let npc_plans = self
-            .build_npc_weekly_plans()
+            .build_active_npc_weekly_plans(player_actor_def_name, player_picks)
             .map_err(|source| WeeklyScheduleError::NpcPlanning { source })?;
         let mut actor_plans = vec![ScheduledActorPlan {
             actor_def_name: player_actor_def_name.to_owned(),
@@ -3080,6 +8046,7 @@ impl LoadedGame {
             npc_plans,
             actor_plans,
             round_count,
+            simulation_detail_report,
         })
     }
 
@@ -3088,27 +8055,61 @@ impl LoadedGame {
         player_actor_def_name: &str,
         player_picks: &[PlanPickInput],
     ) -> std::result::Result<WeekResolution, WeekResolutionFailure> {
-        let schedule = self.build_weekly_schedule(player_actor_def_name, player_picks)?;
+        self.resolve_week_observed(player_actor_def_name, player_picks, &mut |_| {})
+    }
+
+    pub fn resolve_week_observed<F>(
+        &self,
+        player_actor_def_name: &str,
+        player_picks: &[PlanPickInput],
+        progress: &mut F,
+    ) -> std::result::Result<WeekResolution, WeekResolutionFailure>
+    where
+        F: FnMut(ResolveWeekProgress),
+    {
+        let schedule =
+            self.build_weekly_schedule_observed(player_actor_def_name, player_picks, progress)?;
         let mut resolved_game = self.clone();
         let mut rounds = Vec::new();
         let mut commands = Vec::new();
         let mut events = Vec::new();
         let mut reactions = Vec::new();
+        let mut rumor_spreads = Vec::new();
+        let mut aggregate_updates = Vec::new();
+        let mut goal_deadlines = Vec::new();
         let mut changes = Vec::new();
         let mut output_requests = Vec::new();
         let mut rendered_text = Vec::new();
         let mut errors = Vec::new();
         let mut next_event_sequence = 1;
         let mut next_reaction_sequence = 1;
+        let mut next_rumor_spread_sequence = 1;
+        let mut next_aggregate_update_sequence = 1;
         let mut next_round_start_events = Vec::<EventRecord>::new();
+        let reaction_observer_def_names = schedule
+            .actor_plans
+            .iter()
+            .map(|plan| plan.actor_def_name.clone())
+            .collect::<HashSet<_>>();
 
         for round_number in 1..=schedule.round_count {
+            progress(ResolveWeekProgress::with_position(
+                ResolveWeekProgressPhase::ResolvingRound,
+                format!(
+                    "Resolving round {round_number} of {}...",
+                    schedule.round_count
+                ),
+                round_number,
+                schedule.round_count,
+            ));
             let mut round = RoundResolution {
                 round: round_number,
                 actor_results: Vec::new(),
                 commands: Vec::new(),
                 events: Vec::new(),
                 reactions: Vec::new(),
+                rumor_spreads: Vec::new(),
+                aggregate_updates: Vec::new(),
                 changes: Vec::new(),
                 output_requests: Vec::new(),
                 rendered_text: Vec::new(),
@@ -3116,17 +8117,51 @@ impl LoadedGame {
             };
 
             if !next_round_start_events.is_empty() {
+                progress(ResolveWeekProgress::with_position(
+                    ResolveWeekProgressPhase::ResolvingRound,
+                    format!("Preparing start-of-round reactions for round {round_number}..."),
+                    round_number,
+                    schedule.round_count,
+                ));
                 let mut start_reactions = resolved_game.reaction_records_for_events(
                     round_number,
                     ReactionTiming::NextRoundStart,
                     &next_round_start_events,
                     &mut next_reaction_sequence,
+                    Some(&reaction_observer_def_names),
                 );
-                resolved_game.apply_reaction_records(&mut start_reactions);
+                if !start_reactions.is_empty() {
+                    progress(ResolveWeekProgress::with_position(
+                        ResolveWeekProgressPhase::ResolvingRound,
+                        format!(
+                            "Applying {} start-of-round reactions for round {round_number}...",
+                            start_reactions.len()
+                        ),
+                        round_number,
+                        schedule.round_count,
+                    ));
+                }
+                let start_reaction_command_count = reaction_command_count(&start_reactions);
+                resolved_game.apply_reaction_records_observed(
+                    &mut start_reactions,
+                    &mut |current, total| {
+                        progress(ResolveWeekProgress::with_position(
+                            ResolveWeekProgressPhase::ResolvingRound,
+                            format!(
+                                "Applying start-of-round reactions for round {round_number}: {current} of {total} commands..."
+                            ),
+                            current,
+                            total,
+                        ));
+                    },
+                    start_reaction_command_count,
+                );
                 append_reactions_to_round(&mut round, start_reactions);
                 if !round.errors.is_empty() {
                     commands.extend(round.commands.clone());
                     reactions.extend(round.reactions.clone());
+                    rumor_spreads.extend(round.rumor_spreads.clone());
+                    aggregate_updates.extend(round.aggregate_updates.clone());
                     changes.extend(round.changes.clone());
                     errors.extend(round.errors.clone());
                     rounds.push(round);
@@ -3174,6 +8209,12 @@ impl LoadedGame {
             }
 
             let actor_count = round.actor_results.len();
+            progress(ResolveWeekProgress::with_position(
+                ResolveWeekProgressPhase::ResolvingRound,
+                format!("Resolving {actor_count} actor actions for round {round_number}..."),
+                round_number,
+                schedule.round_count,
+            ));
             let mut round_game = resolved_game.clone();
             let mut local_event_sequence = next_event_sequence;
             let mut actor_events = vec![Vec::<EventRecord>::new(); actor_count];
@@ -3240,18 +8281,67 @@ impl LoadedGame {
                 resolved_game = round_game;
                 next_round_start_events = round.events.clone();
 
+                progress(ResolveWeekProgress::with_position(
+                    ResolveWeekProgressPhase::ResolvingRound,
+                    format!("Preparing same-round reactions for round {round_number}..."),
+                    round_number,
+                    schedule.round_count,
+                ));
                 let mut same_round_reactions = resolved_game.reaction_records_for_events(
                     round_number,
                     ReactionTiming::SameRoundPost,
                     &round.events,
                     &mut next_reaction_sequence,
+                    Some(&reaction_observer_def_names),
                 );
-                resolved_game.apply_reaction_records(&mut same_round_reactions);
+                if !same_round_reactions.is_empty() {
+                    progress(ResolveWeekProgress::with_position(
+                        ResolveWeekProgressPhase::ResolvingRound,
+                        format!(
+                            "Applying {} same-round reactions for round {round_number}...",
+                            same_round_reactions.len()
+                        ),
+                        round_number,
+                        schedule.round_count,
+                    ));
+                }
+                let same_round_reaction_command_count =
+                    reaction_command_count(&same_round_reactions);
+                resolved_game.apply_reaction_records_observed(
+                    &mut same_round_reactions,
+                    &mut |current, total| {
+                        progress(ResolveWeekProgress::with_position(
+                            ResolveWeekProgressPhase::ResolvingRound,
+                            format!(
+                                "Applying same-round reactions for round {round_number}: {current} of {total} commands..."
+                            ),
+                            current,
+                            total,
+                        ));
+                    },
+                    same_round_reaction_command_count,
+                );
                 append_reactions_to_round(&mut round, same_round_reactions);
+                progress(ResolveWeekProgress::with_position(
+                    ResolveWeekProgressPhase::ResolvingRound,
+                    format!("Spreading rumors for round {round_number}..."),
+                    round_number,
+                    schedule.round_count,
+                ));
+                let mut round_rumor_spreads = resolved_game.rumor_spread_records_for_events(
+                    round_number,
+                    &round.events,
+                    &mut next_rumor_spread_sequence,
+                    &rumor_spreads,
+                );
+                resolved_game.apply_rumor_spread_records(&mut round_rumor_spreads);
+                append_rumor_spreads_to_round(&mut round, round_rumor_spreads);
 
                 commands.extend(round.commands.clone());
                 events.extend(round.events.clone());
                 reactions.extend(round.reactions.clone());
+                rumor_spreads.extend(round.rumor_spreads.clone());
+                aggregate_updates.extend(round.aggregate_updates.clone());
                 changes.extend(round.changes.clone());
                 output_requests.extend(round.output_requests.clone());
                 rendered_text.extend(round.rendered_text.clone());
@@ -3270,6 +8360,11 @@ impl LoadedGame {
             }
         }
 
+        progress(ResolveWeekProgress::new(
+            ResolveWeekProgressPhase::Finalizing,
+            "Finalizing reactions, rumor spread, and Chronicle data...",
+        ));
+
         if errors.is_empty() && !next_round_start_events.is_empty() {
             let mut cleanup_round = RoundResolution {
                 round: schedule.round_count + 1,
@@ -3277,6 +8372,8 @@ impl LoadedGame {
                 commands: Vec::new(),
                 events: Vec::new(),
                 reactions: Vec::new(),
+                rumor_spreads: Vec::new(),
+                aggregate_updates: Vec::new(),
                 changes: Vec::new(),
                 output_requests: Vec::new(),
                 rendered_text: Vec::new(),
@@ -3287,12 +8384,34 @@ impl LoadedGame {
                 ReactionTiming::NextRoundStart,
                 &next_round_start_events,
                 &mut next_reaction_sequence,
+                Some(&reaction_observer_def_names),
             );
             if !cleanup_reactions.is_empty() {
-                resolved_game.apply_reaction_records(&mut cleanup_reactions);
+                progress(ResolveWeekProgress::new(
+                    ResolveWeekProgressPhase::Finalizing,
+                    format!(
+                        "Applying {} final delayed reactions...",
+                        cleanup_reactions.len()
+                    ),
+                ));
+                let cleanup_reaction_command_count = reaction_command_count(&cleanup_reactions);
+                resolved_game.apply_reaction_records_observed(
+                    &mut cleanup_reactions,
+                    &mut |current, total| {
+                        progress(ResolveWeekProgress::new(
+                            ResolveWeekProgressPhase::Finalizing,
+                            format!(
+                                "Applying final delayed reactions: {current} of {total} commands..."
+                            ),
+                        ));
+                    },
+                    cleanup_reaction_command_count,
+                );
                 append_reactions_to_round(&mut cleanup_round, cleanup_reactions);
                 commands.extend(cleanup_round.commands.clone());
                 reactions.extend(cleanup_round.reactions.clone());
+                rumor_spreads.extend(cleanup_round.rumor_spreads.clone());
+                aggregate_updates.extend(cleanup_round.aggregate_updates.clone());
                 changes.extend(cleanup_round.changes.clone());
                 errors.extend(cleanup_round.errors.clone());
                 rounds.push(cleanup_round);
@@ -3300,8 +8419,119 @@ impl LoadedGame {
         }
 
         if errors.is_empty() {
+            progress(ResolveWeekProgress::new(
+                ResolveWeekProgressPhase::Finalizing,
+                "Applying weekly rumor spread...",
+            ));
+            let mut weekly_end_spreads = resolved_game.weekly_end_rumor_spread_records(
+                schedule.round_count + 1,
+                &mut next_rumor_spread_sequence,
+            );
+            resolved_game.apply_rumor_spread_records(&mut weekly_end_spreads);
+            if !weekly_end_spreads.is_empty() {
+                let mut weekly_end_holder = RoundResolution {
+                    round: rounds
+                        .last()
+                        .map(|round| round.round)
+                        .unwrap_or(schedule.round_count + 1),
+                    actor_results: Vec::new(),
+                    commands: Vec::new(),
+                    events: Vec::new(),
+                    reactions: Vec::new(),
+                    rumor_spreads: Vec::new(),
+                    aggregate_updates: Vec::new(),
+                    changes: Vec::new(),
+                    output_requests: Vec::new(),
+                    rendered_text: Vec::new(),
+                    errors: Vec::new(),
+                };
+                append_rumor_spreads_to_round(&mut weekly_end_holder, weekly_end_spreads);
+                rumor_spreads.extend(weekly_end_holder.rumor_spreads.clone());
+                changes.extend(weekly_end_holder.changes.clone());
+                errors.extend(weekly_end_holder.errors.clone());
+                if let Some(last_round) = rounds.last_mut() {
+                    last_round
+                        .rumor_spreads
+                        .extend(weekly_end_holder.rumor_spreads);
+                    last_round.changes.extend(weekly_end_holder.changes);
+                    last_round.errors.extend(weekly_end_holder.errors);
+                } else {
+                    rounds.push(weekly_end_holder);
+                }
+            }
+        }
+
+        if errors.is_empty() {
+            progress(ResolveWeekProgress::new(
+                ResolveWeekProgressPhase::Finalizing,
+                "Applying weekly aggregate updates...",
+            ));
+            let planned_actor_def_names = schedule
+                .actor_plans
+                .iter()
+                .map(|plan| plan.actor_def_name.clone())
+                .collect::<HashSet<_>>();
+            let mut records = resolved_game.aggregate_update_records(
+                AggregateUpdateTiming::WeeklyEnd,
+                &schedule.simulation_detail_report,
+                &planned_actor_def_names,
+                &events,
+                &mut next_aggregate_update_sequence,
+            );
+            resolved_game.apply_aggregate_update_records(&mut records);
+            if !records.is_empty() {
+                let mut aggregate_holder = RoundResolution {
+                    round: rounds
+                        .last()
+                        .map(|round| round.round)
+                        .unwrap_or(schedule.round_count + 1),
+                    actor_results: Vec::new(),
+                    commands: Vec::new(),
+                    events: Vec::new(),
+                    reactions: Vec::new(),
+                    rumor_spreads: Vec::new(),
+                    aggregate_updates: records,
+                    changes: Vec::new(),
+                    output_requests: Vec::new(),
+                    rendered_text: Vec::new(),
+                    errors: Vec::new(),
+                };
+                for record in &aggregate_holder.aggregate_updates {
+                    aggregate_holder.changes.extend(record.changes.clone());
+                }
+                aggregate_updates.extend(aggregate_holder.aggregate_updates.clone());
+                changes.extend(aggregate_holder.changes.clone());
+                if let Some(last_round) = rounds.last_mut() {
+                    last_round
+                        .aggregate_updates
+                        .extend(aggregate_holder.aggregate_updates);
+                    last_round.changes.extend(aggregate_holder.changes);
+                } else {
+                    rounds.push(aggregate_holder);
+                }
+            }
+        }
+
+        if errors.is_empty() {
             resolved_game.clock.tick = resolved_game.clock.tick.saturating_add(1);
             resolved_game.clock.week = resolved_game.clock.week.saturating_add(1);
+            let final_week = resolved_game.clock.week;
+            let deadline_slot = schedule.round_count + 2;
+            let mut records = resolved_game.resolve_goal_deadlines_for_actor(
+                &schedule.player_plan.actor_def_name,
+                final_week,
+                deadline_slot,
+                &mut next_event_sequence,
+            );
+            for record in &records {
+                commands.extend(record.commands.clone());
+                events.extend(record.events.clone());
+                changes.extend(record.changes.clone());
+                output_requests.extend(record.output_requests.clone());
+                rendered_text.extend(record.rendered_text.clone());
+                errors.extend(record.errors.clone());
+            }
+            goal_deadlines.append(&mut records);
         }
 
         Ok(WeekResolution {
@@ -3310,12 +8540,216 @@ impl LoadedGame {
             commands,
             events,
             reactions,
+            rumor_spreads,
+            aggregate_updates,
+            goal_deadlines,
             changes,
             output_requests,
             rendered_text,
             errors,
             resolved_game,
         })
+    }
+
+    fn resolve_goal_deadlines_for_actor(
+        &mut self,
+        actor_def_name: &str,
+        final_week: u64,
+        slot: usize,
+        next_event_sequence: &mut usize,
+    ) -> Vec<GoalDeadlineResolution> {
+        let goals = self.goal_definitions.values().cloned().collect::<Vec<_>>();
+        let mut records = Vec::new();
+
+        for goal in goals {
+            if !self.goal_visible_to_actor(&goal, actor_def_name)
+                || self.goal_completed_for_actor(&goal, actor_def_name)
+            {
+                continue;
+            }
+            let Some(deadline) = goal.deadline.as_ref() else {
+                continue;
+            };
+            if final_week < deadline.due_week {
+                continue;
+            }
+
+            let state_index = self.ensure_goal_runtime_state(&goal.goal_id, actor_def_name);
+            let was_missed = self.goal_states[state_index].missed_at_week.is_some();
+            let already_applied = self.goal_states[state_index]
+                .consequence_applied_at_week
+                .is_some();
+            if already_applied {
+                continue;
+            }
+            if !was_missed {
+                self.goal_states[state_index].missed_at_week = Some(final_week);
+            }
+
+            let consequence = goal.deadline_consequence.as_ref();
+            let delay_weeks = consequence
+                .map(|consequence| effective_goal_consequence_delay_weeks(&consequence.timing))
+                .unwrap_or(0);
+            let apply_week = deadline.due_week.saturating_add(delay_weeks);
+            let should_apply = consequence.is_some() && final_week >= apply_week;
+
+            if was_missed && !should_apply {
+                continue;
+            }
+
+            let primary_entity = consequence
+                .and_then(|consequence| consequence.primary_entity.as_deref())
+                .or_else(|| goal.related_entities.first().map(String::as_str))
+                .unwrap_or(actor_def_name);
+            let action_id = format!("goal:{}", goal.goal_id);
+            let mut commands = Vec::new();
+            let mut command_errors = Vec::new();
+            let missed_this_resolution = !was_missed;
+
+            if missed_this_resolution {
+                commands.push(goal_deadline_event_command(
+                    slot,
+                    &action_id,
+                    "core.event.goal_deadline_missed",
+                    actor_def_name,
+                    primary_entity,
+                    &goal,
+                    deadline.due_week,
+                    consequence.map(|consequence| consequence.summary.as_str()),
+                ));
+            }
+
+            if let Some(consequence) = consequence.filter(|_| should_apply) {
+                let entry = WeeklyPlanEntry {
+                    slot,
+                    action_id: action_id.clone(),
+                    display_name: goal.display_name.clone(),
+                    target_def_name: primary_entity.to_owned(),
+                    target_name: self.entity_label(primary_entity).to_owned(),
+                    weekly_action_cost: 0,
+                    action_weekly_cost: 0,
+                    travel_weekly_cost: 0,
+                    total_weekly_cost: 0,
+                    travel: None,
+                };
+                for effect in &consequence.effects {
+                    match effect_to_command(
+                        &self.effect_definitions,
+                        actor_def_name,
+                        &entry,
+                        effect,
+                    ) {
+                        Ok(command) => commands.push(command),
+                        Err(error) => command_errors.push(error),
+                    }
+                }
+                if command_errors.is_empty() {
+                    commands.push(goal_deadline_event_command(
+                        slot,
+                        &action_id,
+                        "core.event.goal_consequence_applied",
+                        actor_def_name,
+                        primary_entity,
+                        &goal,
+                        deadline.due_week,
+                        Some(consequence.summary.as_str()),
+                    ));
+                }
+            }
+
+            let status = if should_apply { "failed" } else { "overdue" }.to_owned();
+            let summary = consequence
+                .map(|consequence| consequence.summary.clone())
+                .unwrap_or_else(|| "The goal deadline was missed.".to_owned());
+            let message = goal_deadline_resolution_message(&goal, &status, &summary, apply_week);
+            let mut record = GoalDeadlineResolution {
+                goal_id: goal.goal_id.clone(),
+                actor_def_name: actor_def_name.to_owned(),
+                title: goal.display_name.clone(),
+                due_week: deadline.due_week,
+                status,
+                message,
+                summary,
+                commands: commands.clone(),
+                events: Vec::new(),
+                changes: Vec::new(),
+                output_requests: Vec::new(),
+                rendered_text: Vec::new(),
+                errors: command_errors,
+            };
+
+            if record.errors.is_empty() && !commands.is_empty() {
+                let (events, changes, output_requests, rendered_text, errors) =
+                    self.apply_goal_deadline_commands(&commands, next_event_sequence);
+                record.events = events;
+                record.changes = changes;
+                record.output_requests = output_requests;
+                record.rendered_text = rendered_text;
+                record.errors = errors;
+            }
+
+            if should_apply && record.errors.is_empty() {
+                let state_index = self.ensure_goal_runtime_state(&goal.goal_id, actor_def_name);
+                self.goal_states[state_index].consequence_applied_at_week = Some(final_week);
+            }
+
+            records.push(record);
+        }
+
+        records
+    }
+
+    fn apply_goal_deadline_commands(
+        &mut self,
+        commands: &[Command],
+        next_event_sequence: &mut usize,
+    ) -> (
+        Vec<EventRecord>,
+        Vec<StateChange>,
+        Vec<OutputRequest>,
+        Vec<RenderedText>,
+        Vec<ResolutionError>,
+    ) {
+        let mut scratch = self.clone();
+        let mut events = Vec::new();
+        let mut changes = Vec::new();
+        let mut output_requests = Vec::new();
+        let mut rendered_text = Vec::new();
+        let mut errors = Vec::new();
+
+        for command in commands {
+            if let Some(output_request) = command.output_request() {
+                output_requests.push(output_request);
+            } else if matches!(command, Command::EmitEvent { .. }) {
+                match scratch.event_record_for_command(command, *next_event_sequence) {
+                    Ok(event) => {
+                        events.push(event);
+                        *next_event_sequence += 1;
+                    }
+                    Err(error) => errors.push(error),
+                }
+            } else {
+                match scratch.apply_command(command) {
+                    Ok(command_changes) => changes.extend(command_changes),
+                    Err(error) => errors.push(error),
+                }
+            }
+        }
+
+        if errors.is_empty() {
+            for output_request in &output_requests {
+                match scratch.render_output_request(output_request) {
+                    Ok(rendered) => rendered_text.push(rendered),
+                    Err(error) => errors.push(error),
+                }
+            }
+        }
+
+        if errors.is_empty() {
+            *self = scratch;
+        }
+
+        (events, changes, output_requests, rendered_text, errors)
     }
 
     pub fn build_weekly_plan(&self, actor_def_name: &str, picks: &[PlanPickInput]) -> WeeklyPlan {
@@ -3421,6 +8855,7 @@ impl LoadedGame {
                 &pick.target_def_name,
                 current_travel_node.as_deref(),
                 travel_rules,
+                None,
             );
             let travel_plan = match travel_result {
                 Ok(travel_plan) => travel_plan,
@@ -3531,6 +8966,7 @@ impl LoadedGame {
         target_def_name: &str,
         current_travel_node: Option<&str>,
         travel_rules: &TravelRules,
+        target_travel_nodes: Option<&IndexMap<String, Option<String>>>,
     ) -> std::result::Result<TravelPlanResult, PlanValidationError> {
         let Some(travel_policy) = action.travel_policy.as_deref() else {
             return Ok(TravelPlanResult {
@@ -3553,7 +8989,10 @@ impl LoadedGame {
             });
         }
 
-        let Some(target_travel_node) = self.travel_node_for_entity(target_def_name) else {
+        let target_travel_node = target_travel_nodes
+            .and_then(|nodes| nodes.get(target_def_name).cloned())
+            .unwrap_or_else(|| self.travel_node_for_entity(target_def_name));
+        let Some(target_travel_node) = target_travel_node else {
             return Ok(TravelPlanResult {
                 travel: None,
                 next_travel_node: None,
@@ -4210,13 +9649,12 @@ impl LoadedGame {
                     });
                 };
 
-                let relationship_def_name = self
-                    .world
-                    .entity(relationship_entity)
-                    .map(|entity| entity.def_name.clone())
-                    .unwrap_or_else(|| relationship_def_name(source_def_name, target_def_name));
-
-                self.modify_component_field(&relationship_def_name, "Relationship", field, *delta)
+                self.modify_component_field_by_id(
+                    relationship_entity,
+                    "Relationship",
+                    field,
+                    *delta,
+                )
             }
             Command::CreateOutputRequest { .. } => Ok(Vec::new()),
             Command::EmitEvent { .. } => Ok(Vec::new()),
@@ -4229,6 +9667,77 @@ impl LoadedGame {
         component: &str,
         field: &str,
         delta: i64,
+    ) -> std::result::Result<Vec<StateChange>, ResolutionError> {
+        let Some(entity_id) = self.world.entity_id_for_def(entity_def_name) else {
+            return Err(ResolutionError::UnknownEffectEntity {
+                slot: 0,
+                action_id: "internal".to_owned(),
+                entity_ref: entity_def_name.to_owned(),
+            });
+        };
+
+        self.modify_component_field_by_id(entity_id, component, field, delta)
+    }
+
+    fn modify_component_field_by_id(
+        &mut self,
+        entity_id: EntityId,
+        component: &str,
+        field: &str,
+        delta: i64,
+    ) -> std::result::Result<Vec<StateChange>, ResolutionError> {
+        let entity = self.world.entity_mut(entity_id).ok_or_else(|| {
+            ResolutionError::UnknownEffectEntity {
+                slot: 0,
+                action_id: "internal".to_owned(),
+                entity_ref: format!("entity#{}", entity_id.0),
+            }
+        })?;
+        let entity_def_name = entity.def_name.clone();
+
+        let component_value = entity
+            .components
+            .entry(component.to_owned())
+            .or_insert_with(|| Value::Object(Default::default()));
+        let Some(component_object) = component_value.as_object_mut() else {
+            return Err(ResolutionError::InvalidComponentShape {
+                entity_def_name,
+                component: component.to_owned(),
+            });
+        };
+
+        let before = component_object
+            .get(field)
+            .cloned()
+            .unwrap_or_else(|| Value::Number(0.into()));
+        let Some(before_i64) = before.as_i64() else {
+            return Err(ResolutionError::NonNumericField {
+                entity_def_name,
+                component: component.to_owned(),
+                field: field.to_owned(),
+            });
+        };
+        let after_i64 = before_i64 + delta;
+        let after = Value::Number(after_i64.into());
+        component_object.insert(field.to_owned(), after.clone());
+
+        Ok(vec![StateChange {
+            entity_def_name,
+            component: component.to_owned(),
+            field: field.to_owned(),
+            before,
+            after,
+        }])
+    }
+
+    fn modify_component_field_capped(
+        &mut self,
+        entity_def_name: &str,
+        component: &str,
+        field: &str,
+        delta: i64,
+        min_value: Option<i64>,
+        max_value: Option<i64>,
     ) -> std::result::Result<Vec<StateChange>, ResolutionError> {
         let Some(entity_id) = self.world.entity_id_for_def(entity_def_name) else {
             return Err(ResolutionError::UnknownEffectEntity {
@@ -4267,7 +9776,16 @@ impl LoadedGame {
                 field: field.to_owned(),
             });
         };
-        let after_i64 = before_i64 + delta;
+        let mut after_i64 = before_i64 + delta;
+        if let Some(min_value) = min_value {
+            after_i64 = after_i64.max(min_value);
+        }
+        if let Some(max_value) = max_value {
+            after_i64 = after_i64.min(max_value);
+        }
+        if after_i64 == before_i64 {
+            return Ok(Vec::new());
+        }
         let after = Value::Number(after_i64.into());
         component_object.insert(field.to_owned(), after.clone());
 
@@ -4285,16 +9803,31 @@ impl LoadedGame {
         source_def_name: &str,
         target_def_name: &str,
     ) -> Option<EntityId> {
-        self.world.entities.iter().find_map(|entity| {
-            let relationship = entity.components.get("Relationship")?;
-            let source_id = relationship.get("sourceID").and_then(Value::as_str)?;
-            let target_id = relationship.get("targetID").and_then(Value::as_str)?;
-            if source_id == source_def_name && target_id == target_def_name {
-                Some(entity.id)
-            } else {
-                None
-            }
-        })
+        let relationship_key = relationship_pair_key(source_def_name, target_def_name);
+        if let Some(entity_id) = self
+            .world
+            .relationship_index
+            .get(&relationship_key)
+            .copied()
+        {
+            return Some(entity_id);
+        }
+
+        self.world
+            .entities_with_component("Relationship")
+            .iter()
+            .find_map(|entity_id| {
+                let entity = self.world.entity(*entity_id)?;
+                relationship_pair_from_components(&entity.components).and_then(
+                    |(source_id, target_id)| {
+                        if source_id == source_def_name && target_id == target_def_name {
+                            Some(*entity_id)
+                        } else {
+                            None
+                        }
+                    },
+                )
+            })
     }
 
     fn create_relationship_entity(
@@ -4328,12 +9861,11 @@ impl LoadedGame {
             }),
         );
 
-        self.world.entities.push(RuntimeEntity {
+        self.world.push_runtime_entity(RuntimeEntity {
             id: next_id,
             def_name,
             components,
         });
-        self.world.rebuild_indexes();
         next_id
     }
 
@@ -4516,6 +10048,7 @@ impl LoadedGame {
         timing: ReactionTiming,
         events: &[EventRecord],
         next_sequence: &mut usize,
+        allowed_observers: Option<&HashSet<String>>,
     ) -> Vec<ReactionRecord> {
         let mut records = Vec::new();
 
@@ -4529,6 +10062,14 @@ impl LoadedGame {
                 }
 
                 for observer_def_name in self.reaction_observers(reaction, event) {
+                    if let Some(allowed_observers) = allowed_observers {
+                        if !allowed_observers.contains(&observer_def_name)
+                            && observer_def_name != event.source
+                            && observer_def_name != event.target
+                        {
+                            continue;
+                        }
+                    }
                     if !self.reaction_relationship_requirements_match(
                         reaction,
                         event,
@@ -4747,10 +10288,18 @@ impl LoadedGame {
         (commands, errors)
     }
 
-    fn apply_reaction_records(&mut self, records: &mut [ReactionRecord]) {
+    fn apply_reaction_records_observed<F>(
+        &mut self,
+        records: &mut [ReactionRecord],
+        progress: &mut F,
+        total_commands: usize,
+    ) where
+        F: FnMut(usize, usize),
+    {
         let mut scratch = self.clone();
         let mut record_changes = vec![Vec::<StateChange>::new(); records.len()];
         let mut has_error = records.iter().any(|record| !record.errors.is_empty());
+        let mut applied_commands = 0usize;
 
         for (record_index, record) in records.iter_mut().enumerate() {
             if !record.errors.is_empty() {
@@ -4764,6 +10313,12 @@ impl LoadedGame {
                         has_error = true;
                     }
                 }
+                applied_commands = applied_commands.saturating_add(1);
+                if total_commands > 0
+                    && (applied_commands == total_commands || applied_commands % 500 == 0)
+                {
+                    progress(applied_commands, total_commands);
+                }
             }
         }
 
@@ -4772,6 +10327,1008 @@ impl LoadedGame {
                 record.changes = changes;
             }
             *self = scratch;
+        }
+    }
+
+    fn rumor_spread_records_for_events(
+        &self,
+        round: usize,
+        events: &[EventRecord],
+        next_sequence: &mut usize,
+        week_records_so_far: &[RumorSpreadRecord],
+    ) -> Vec<RumorSpreadRecord> {
+        let mut records = Vec::new();
+
+        for event in events {
+            for rule in self.rumor_propagation_rules.values() {
+                if rumor_propagation_timing(&rule.trigger.timing)
+                    != Some(RumorPropagationTiming::Event)
+                {
+                    continue;
+                }
+                if !rumor_propagation_trigger_matches(rule, event) {
+                    continue;
+                }
+                let Some(topic) = self.rumor_topic_for_rule_and_event(rule, event) else {
+                    continue;
+                };
+                let rumor_def_name = topic.related_rumor.clone();
+                let candidates =
+                    self.rumor_recipient_candidates(rule, event, topic, week_records_so_far);
+                for candidate in candidates {
+                    records.push(RumorSpreadRecord {
+                        sequence: *next_sequence,
+                        round,
+                        rule_id: rule.rule_id.clone(),
+                        event_sequence: Some(event.sequence),
+                        rumor: rumor_def_name.clone(),
+                        knowledge_id: Some(topic.knowledge_id.clone()),
+                        source: Some(event.source.clone()),
+                        recipient: Some(candidate.recipient_def_name),
+                        location: Some(event.location.clone()),
+                        score: candidate.score,
+                        reasons: candidate.reasons,
+                        changes: Vec::new(),
+                        message: String::new(),
+                    });
+                    *next_sequence += 1;
+                }
+            }
+        }
+
+        records
+    }
+
+    fn weekly_end_rumor_spread_records(
+        &self,
+        round: usize,
+        next_sequence: &mut usize,
+    ) -> Vec<RumorSpreadRecord> {
+        let mut records = Vec::new();
+        for rule in self.rumor_propagation_rules.values() {
+            if rumor_propagation_timing(&rule.trigger.timing)
+                != Some(RumorPropagationTiming::WeeklyEnd)
+            {
+                continue;
+            }
+            if rule.rumor_effect.weekly_decay_delta == 0 {
+                continue;
+            }
+            for entity in &self.world.entities {
+                if !entity.components.contains_key("Rumor") {
+                    continue;
+                }
+                records.push(RumorSpreadRecord {
+                    sequence: *next_sequence,
+                    round,
+                    rule_id: rule.rule_id.clone(),
+                    event_sequence: None,
+                    rumor: Some(entity.def_name.clone()),
+                    knowledge_id: None,
+                    source: None,
+                    recipient: None,
+                    location: rumor_location_id(entity).map(str::to_owned),
+                    score: 0,
+                    reasons: vec![RumorSpreadReason {
+                        code: "weekly_end".to_owned(),
+                        message: "The week ended.".to_owned(),
+                        score: 0,
+                    }],
+                    changes: Vec::new(),
+                    message: String::new(),
+                });
+                *next_sequence += 1;
+            }
+        }
+        records
+    }
+
+    fn rumor_topic_for_rule_and_event(
+        &self,
+        rule: &RumorPropagationRuleDefinition,
+        event: &EventRecord,
+    ) -> Option<&KnowledgeTopicDefinition> {
+        if let Some(knowledge_id) = rule.knowledge_effect.knowledge_id.as_deref() {
+            return self.knowledge_definitions.get(knowledge_id);
+        }
+        let rumor_def_name = event.payload.get("rumor").and_then(Value::as_str)?;
+        self.knowledge_definitions
+            .values()
+            .find(|topic| topic.related_rumor.as_deref() == Some(rumor_def_name))
+    }
+
+    fn rumor_recipient_candidates(
+        &self,
+        rule: &RumorPropagationRuleDefinition,
+        event: &EventRecord,
+        topic: &KnowledgeTopicDefinition,
+        week_records_so_far: &[RumorSpreadRecord],
+    ) -> Vec<RumorRecipientCandidate> {
+        let Some(scope) = rumor_recipient_scope(&rule.recipient_query.scope) else {
+            return Vec::new();
+        };
+        let mut recipient_def_names = Vec::new();
+
+        match scope {
+            RumorRecipientScope::SameLocation => {
+                for entity_id in self.world.children_of(&event.location) {
+                    if let Some(entity) = self.world.entity(*entity_id) {
+                        recipient_def_names.push(entity.def_name.clone());
+                    }
+                }
+            }
+            RumorRecipientScope::RelationshipTargets => {
+                let anchor = rule.recipient_query.anchor.as_deref().unwrap_or("source");
+                let Some(anchor_def_name) = resolve_rumor_entity_ref(anchor, None, event, None)
+                else {
+                    return Vec::new();
+                };
+                let outgoing = rule
+                    .recipient_query
+                    .relationship_direction
+                    .as_deref()
+                    .unwrap_or("outgoing")
+                    != "incoming";
+                let relationship_ids = if outgoing {
+                    self.world.relationships_from(&anchor_def_name)
+                } else {
+                    self.world.relationships_to(&anchor_def_name)
+                };
+                for entity_id in relationship_ids {
+                    let Some(relationship) = self
+                        .world
+                        .entity(*entity_id)
+                        .and_then(|entity| entity.components.get("Relationship"))
+                    else {
+                        continue;
+                    };
+                    let source = relationship.get("sourceID").and_then(Value::as_str);
+                    let target = relationship.get("targetID").and_then(Value::as_str);
+                    match (source, target, outgoing) {
+                        (Some(source), Some(target), true) if source == anchor_def_name => {
+                            recipient_def_names.push(target.to_owned())
+                        }
+                        (Some(source), Some(target), false) if target == anchor_def_name => {
+                            recipient_def_names.push(source.to_owned())
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            RumorRecipientScope::Clubmates => {
+                let anchor = rule.recipient_query.anchor.as_deref().unwrap_or("source");
+                let Some(anchor_def_name) = resolve_rumor_entity_ref(anchor, None, event, None)
+                else {
+                    return Vec::new();
+                };
+                let Some(anchor_entity) = self.world.entity_for_def(&anchor_def_name) else {
+                    return Vec::new();
+                };
+                let Some(club_id) = student_profile_club_id(&anchor_entity.components) else {
+                    return Vec::new();
+                };
+                for entity in &self.world.entities {
+                    if student_profile_club_id(&entity.components) == Some(club_id) {
+                        recipient_def_names.push(entity.def_name.clone());
+                    }
+                }
+            }
+            RumorRecipientScope::RumorSubject => {
+                if let Some(rumor_def_name) = topic.related_rumor.as_deref() {
+                    if let Some(subject) = self
+                        .world
+                        .entity_for_def(rumor_def_name)
+                        .and_then(rumor_subject_id)
+                    {
+                        recipient_def_names.push(subject.to_owned());
+                    }
+                }
+            }
+            RumorRecipientScope::RumorLocationChildren => {
+                if let Some(rumor_def_name) = topic.related_rumor.as_deref() {
+                    if let Some(location) = self
+                        .world
+                        .entity_for_def(rumor_def_name)
+                        .and_then(rumor_location_id)
+                    {
+                        for entity_id in self.world.children_of(location) {
+                            if let Some(entity) = self.world.entity(*entity_id) {
+                                recipient_def_names.push(entity.def_name.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            RumorRecipientScope::AllNamedActors => {
+                for entity in &self.world.entities {
+                    recipient_def_names.push(entity.def_name.clone());
+                }
+            }
+        }
+
+        let mut seen = HashSet::new();
+        let mut candidates = Vec::new();
+        let per_week_count = |recipient_def_name: &str| {
+            week_records_so_far
+                .iter()
+                .filter(|record| {
+                    record.rule_id == rule.rule_id
+                        && record.knowledge_id.as_deref() == Some(&topic.knowledge_id)
+                        && record.recipient.as_deref() == Some(recipient_def_name)
+                })
+                .count()
+        };
+
+        for recipient_def_name in recipient_def_names {
+            if !seen.insert(recipient_def_name.clone()) {
+                continue;
+            }
+            if rule
+                .recipient_query
+                .max_recipients_per_week
+                .is_some_and(|max| per_week_count(&recipient_def_name) >= max)
+            {
+                continue;
+            }
+            if !self.rumor_recipient_matches(rule, event, topic, &recipient_def_name) {
+                continue;
+            }
+            candidates.push(self.score_rumor_recipient(rule, event, topic, &recipient_def_name));
+        }
+
+        candidates.sort_by(|left, right| {
+            right
+                .score
+                .cmp(&left.score)
+                .then_with(|| left.recipient_def_name.cmp(&right.recipient_def_name))
+        });
+        if let Some(max) = rule.recipient_query.max_recipients_per_event {
+            candidates.truncate(max);
+        }
+        candidates
+    }
+
+    fn rumor_recipient_matches(
+        &self,
+        rule: &RumorPropagationRuleDefinition,
+        event: &EventRecord,
+        topic: &KnowledgeTopicDefinition,
+        recipient_def_name: &str,
+    ) -> bool {
+        if rule.recipient_query.exclude_source && recipient_def_name == event.source {
+            return false;
+        }
+        if rule.recipient_query.exclude_target && recipient_def_name == event.target {
+            return false;
+        }
+        let Some(entity) = self.world.entity_for_def(recipient_def_name) else {
+            return false;
+        };
+        if !entity.components.contains_key("Knowledge") {
+            return false;
+        }
+        for component in &rule.recipient_query.all_components {
+            if !entity.components.contains_key(component) {
+                return false;
+            }
+        }
+        let tags = tag_values(&entity.components);
+        if !rule
+            .recipient_query
+            .all_tags
+            .iter()
+            .all(|tag| tags.contains(&tag.as_str()))
+        {
+            return false;
+        }
+        if !rule.recipient_query.any_tags.is_empty()
+            && !rule
+                .recipient_query
+                .any_tags
+                .iter()
+                .any(|tag| tags.contains(&tag.as_str()))
+        {
+            return false;
+        }
+        if rule.recipient_query.only_missing_knowledge
+            && self
+                .actor_knows_topic(recipient_def_name, &topic.knowledge_id)
+                .unwrap_or(false)
+        {
+            return false;
+        }
+        true
+    }
+
+    fn score_rumor_recipient(
+        &self,
+        rule: &RumorPropagationRuleDefinition,
+        event: &EventRecord,
+        topic: &KnowledgeTopicDefinition,
+        recipient_def_name: &str,
+    ) -> RumorRecipientCandidate {
+        let mut score = rule.scoring.base_score;
+        let mut reasons = Vec::new();
+        push_rumor_spread_reason(&mut reasons, "base", "Base rumor spread score.", score);
+
+        if let Some(rumor_def_name) = topic.related_rumor.as_deref() {
+            if let Some(rumor) = self
+                .world
+                .entity_for_def(rumor_def_name)
+                .and_then(|entity| entity.components.get("Rumor"))
+            {
+                if let Some(heat) = rumor.get("heat").and_then(Value::as_i64) {
+                    let value = heat * rule.scoring.rumor_heat_weight;
+                    score += value;
+                    push_rumor_spread_reason(&mut reasons, "rumor_heat", "Rumor heat.", value);
+                }
+                if let Some(credibility) = rumor.get("credibility").and_then(Value::as_i64) {
+                    let value = credibility * rule.scoring.rumor_credibility_weight;
+                    score += value;
+                    push_rumor_spread_reason(
+                        &mut reasons,
+                        "rumor_credibility",
+                        "Rumor credibility.",
+                        value,
+                    );
+                }
+            }
+        }
+
+        if self
+            .world
+            .entity_for_def(recipient_def_name)
+            .and_then(|entity| location_parent_id_from_components(&entity.components))
+            == Some(event.location.as_str())
+        {
+            score += rule.scoring.same_location_score;
+            push_rumor_spread_reason(
+                &mut reasons,
+                "same_location",
+                "Recipient is in the event location.",
+                rule.scoring.same_location_score,
+            );
+        }
+
+        if self.actors_share_club(&event.source, recipient_def_name) {
+            score += rule.scoring.club_overlap_score;
+            push_rumor_spread_reason(
+                &mut reasons,
+                "club_overlap",
+                "Recipient shares a club or group with the source.",
+                rule.scoring.club_overlap_score,
+            );
+        }
+
+        if let Some(relationship) = self
+            .find_relationship_entity(&event.source, recipient_def_name)
+            .and_then(|entity_id| self.world.entity(entity_id))
+            .and_then(|entity| entity.components.get("Relationship"))
+        {
+            for (field, weight) in &rule.scoring.relationship_field_scores {
+                if let Some(value) = relationship.get(field).and_then(Value::as_i64) {
+                    let scored = value * *weight;
+                    score += scored;
+                    push_rumor_spread_reason(
+                        &mut reasons,
+                        format!("relationship_{field}"),
+                        format!("Relationship field {field}."),
+                        scored,
+                    );
+                }
+            }
+        }
+
+        if let Some(social_profile) = self
+            .world
+            .entity_for_def(recipient_def_name)
+            .and_then(|entity| entity.components.get("SocialProfile"))
+        {
+            for (field, weight) in &rule.scoring.social_field_scores {
+                if let Some(value) = social_profile.get(field).and_then(Value::as_i64) {
+                    let scored = value * *weight;
+                    score += scored;
+                    push_rumor_spread_reason(
+                        &mut reasons,
+                        format!("social_{field}"),
+                        format!("Social profile field {field}."),
+                        scored,
+                    );
+                }
+            }
+        }
+
+        RumorRecipientCandidate {
+            recipient_def_name: recipient_def_name.to_owned(),
+            score,
+            reasons,
+        }
+    }
+
+    fn actors_share_club(&self, left_def_name: &str, right_def_name: &str) -> bool {
+        let left_club = self
+            .world
+            .entity_for_def(left_def_name)
+            .and_then(|entity| student_profile_club_id(&entity.components));
+        let right_club = self
+            .world
+            .entity_for_def(right_def_name)
+            .and_then(|entity| student_profile_club_id(&entity.components));
+        left_club.is_some() && left_club == right_club
+    }
+
+    fn apply_rumor_spread_records(&mut self, records: &mut [RumorSpreadRecord]) {
+        for record in records {
+            let Some(rule) = self.rumor_propagation_rules.get(&record.rule_id).cloned() else {
+                continue;
+            };
+            let mut changes = Vec::new();
+
+            if let (Some(recipient), Some(knowledge_id)) =
+                (record.recipient.as_deref(), record.knowledge_id.as_deref())
+            {
+                if let Some(topic) = self.knowledge_definitions.get(knowledge_id).cloned() {
+                    if let Ok(mut knowledge_changes) = self.modify_component_field_capped(
+                        recipient,
+                        &topic.component,
+                        &topic.field,
+                        rule.knowledge_effect.knowledge_delta,
+                        None,
+                        Some(rule.knowledge_effect.max_knowledge_value),
+                    ) {
+                        changes.append(&mut knowledge_changes);
+                    }
+                }
+            }
+
+            if let Some(rumor_def_name) = record.rumor.as_deref() {
+                let delta = if record.event_sequence.is_some() {
+                    rule.rumor_effect.heat_delta_on_transfer
+                } else {
+                    rule.rumor_effect.weekly_decay_delta
+                };
+                if delta != 0 {
+                    if let Ok(mut heat_changes) = self.modify_component_field_capped(
+                        rumor_def_name,
+                        "Rumor",
+                        "heat",
+                        delta,
+                        Some(rule.rumor_effect.min_heat),
+                        None,
+                    ) {
+                        changes.append(&mut heat_changes);
+                    }
+                }
+            }
+
+            for effect in &rule.relationship_effects {
+                let source = resolve_rumor_entity_ref(
+                    &effect.source,
+                    record.recipient.as_deref(),
+                    &EventRecord {
+                        sequence: record.event_sequence.unwrap_or(0),
+                        slot: record.round,
+                        action_id: record.rule_id.clone(),
+                        event_type: "core.event.rumor_spread".to_owned(),
+                        source: record.source.clone().unwrap_or_default(),
+                        target: record.rumor.clone().unwrap_or_default(),
+                        location: record.location.clone().unwrap_or_default(),
+                        tags: Vec::new(),
+                        payload: Value::Null,
+                    },
+                    record.rumor.as_deref(),
+                );
+                let target = resolve_rumor_entity_ref(
+                    &effect.target,
+                    record.recipient.as_deref(),
+                    &EventRecord {
+                        sequence: record.event_sequence.unwrap_or(0),
+                        slot: record.round,
+                        action_id: record.rule_id.clone(),
+                        event_type: "core.event.rumor_spread".to_owned(),
+                        source: record.source.clone().unwrap_or_default(),
+                        target: record.rumor.clone().unwrap_or_default(),
+                        location: record.location.clone().unwrap_or_default(),
+                        tags: Vec::new(),
+                        payload: Value::Null,
+                    },
+                    record.rumor.as_deref(),
+                );
+                let (Some(source), Some(target)) = (source, target) else {
+                    continue;
+                };
+                let command = Command::ModifyRelationshipField {
+                    slot: record.round,
+                    action_id: record.rule_id.clone(),
+                    source_def_name: source,
+                    target_def_name: target,
+                    field: effect.field.clone(),
+                    delta: effect.delta,
+                    create_if_missing: effect.create_if_missing,
+                };
+                if let Ok(mut relationship_changes) = self.apply_command(&command) {
+                    changes.append(&mut relationship_changes);
+                }
+            }
+
+            record.changes = changes;
+            record.message = self.rumor_spread_message(record);
+        }
+    }
+
+    fn rumor_spread_message(&self, record: &RumorSpreadRecord) -> String {
+        if record.event_sequence.is_none() {
+            if let Some(rumor) = record.rumor.as_deref() {
+                return format!("{} settled as the week moved on.", self.entity_label(rumor));
+            }
+            return "Rumor heat settled as the week moved on.".to_owned();
+        }
+
+        let recipient = record
+            .recipient
+            .as_deref()
+            .map(|def_name| self.entity_label(def_name).to_owned())
+            .unwrap_or_else(|| "Someone".to_owned());
+        let rumor = record
+            .rumor
+            .as_deref()
+            .map(|def_name| self.entity_label(def_name).to_owned())
+            .unwrap_or_else(|| "a rumor".to_owned());
+        format!("{recipient} heard about {rumor}.")
+    }
+
+    fn aggregate_update_records(
+        &self,
+        timing: AggregateUpdateTiming,
+        simulation_detail: &SimulationDetailReport,
+        planned_actor_def_names: &HashSet<String>,
+        week_events: &[EventRecord],
+        next_sequence: &mut usize,
+    ) -> Vec<AggregateUpdateRecord> {
+        let mut records = Vec::new();
+        for rule in self.aggregate_update_rules.values() {
+            if aggregate_update_timing(&rule.timing) != Some(timing) {
+                continue;
+            }
+            for entity in &self.world.entities {
+                let target_tier = self.aggregate_target_tier(&entity.def_name, simulation_detail);
+                if !self.aggregate_target_matches(rule, entity, target_tier) {
+                    continue;
+                }
+                if !rule.include_planned_actors
+                    && planned_actor_def_names.contains(&entity.def_name)
+                {
+                    continue;
+                }
+                let Some(reasons) =
+                    self.aggregate_conditions_match(rule, entity, target_tier, week_events)
+                else {
+                    continue;
+                };
+                records.push(AggregateUpdateRecord {
+                    sequence: *next_sequence,
+                    timing,
+                    rule_id: rule.rule_id.clone(),
+                    target: entity.def_name.clone(),
+                    target_tier,
+                    changes: Vec::new(),
+                    events: Vec::new(),
+                    message: rule.output.message.clone().unwrap_or_else(|| {
+                        format!(
+                            "{} changed in the background.",
+                            self.entity_label(&entity.def_name)
+                        )
+                    }),
+                    reasons,
+                });
+                *next_sequence += 1;
+            }
+        }
+        records
+    }
+
+    fn aggregate_target_tier(
+        &self,
+        def_name: &str,
+        simulation_detail: &SimulationDetailReport,
+    ) -> Option<u8> {
+        if simulation_detail.player.def_name == def_name {
+            return Some(3);
+        }
+        simulation_detail
+            .assignments
+            .iter()
+            .find(|assignment| assignment.actor.def_name == def_name)
+            .map(|assignment| assignment.tier)
+            .or_else(|| {
+                self.world
+                    .entity_for_def(def_name)
+                    .and_then(|entity| entity.components.get("SimulationDetail"))
+                    .and_then(|detail| {
+                        detail
+                            .get("tier")
+                            .or_else(|| detail.get("minimumTier"))
+                            .and_then(Value::as_u64)
+                            .and_then(|tier| u8::try_from(tier).ok())
+                    })
+            })
+    }
+
+    fn aggregate_target_matches(
+        &self,
+        rule: &AggregateUpdateRuleDefinition,
+        entity: &RuntimeEntity,
+        target_tier: Option<u8>,
+    ) -> bool {
+        let query = &rule.target_query;
+        let kind = self.entity_kind(entity);
+        let tags = tag_values(&entity.components);
+        let is_named_actor = tags
+            .iter()
+            .any(|tag| matches!(*tag, "player" | "student" | "staff"));
+        let is_population_group = entity.components.contains_key("PopulationGroup");
+
+        if !rule.detail_tiers.is_empty() {
+            let Some(target_tier) = target_tier else {
+                return false;
+            };
+            if !rule.detail_tiers.contains(&target_tier) {
+                return false;
+            }
+        }
+        if query.population_groups && !is_population_group {
+            return false;
+        }
+        if query.named_actors && !is_named_actor {
+            return false;
+        }
+        if !query.kinds.is_empty() && !query.kinds.iter().any(|accepted| accepted == kind) {
+            return false;
+        }
+        if !query
+            .all_components
+            .iter()
+            .all(|component| entity.components.contains_key(component))
+        {
+            return false;
+        }
+        if !query
+            .all_tags
+            .iter()
+            .all(|tag| tags.contains(&tag.as_str()))
+        {
+            return false;
+        }
+        if !query.any_tags.is_empty()
+            && !query
+                .any_tags
+                .iter()
+                .any(|tag| tags.contains(&tag.as_str()))
+        {
+            return false;
+        }
+        true
+    }
+
+    fn aggregate_conditions_match(
+        &self,
+        rule: &AggregateUpdateRuleDefinition,
+        entity: &RuntimeEntity,
+        target_tier: Option<u8>,
+        week_events: &[EventRecord],
+    ) -> Option<Vec<AggregateUpdateReason>> {
+        let mut reasons = Vec::new();
+        for condition in &rule.conditions {
+            match condition.condition_type.as_str() {
+                "hasComponent" => {
+                    let component = condition.component.as_deref()?;
+                    if !entity.components.contains_key(component) {
+                        return None;
+                    }
+                    reasons.push(AggregateUpdateReason {
+                        code: "has_component".to_owned(),
+                        message: format!("Target has {component}."),
+                    });
+                }
+                "hasTag" => {
+                    let tag = condition.tag.as_deref()?;
+                    if !tag_values(&entity.components).contains(&tag) {
+                        return None;
+                    }
+                    reasons.push(AggregateUpdateReason {
+                        code: "has_tag".to_owned(),
+                        message: format!("Target has tag {tag}."),
+                    });
+                }
+                "componentFieldAtLeast" | "componentFieldAtMost" => {
+                    let component = condition.component.as_deref()?;
+                    let field = condition.field.as_deref()?;
+                    let value = entity
+                        .components
+                        .get(component)
+                        .and_then(|component| component.get(field))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    if let Some(min) = condition.min {
+                        if value < min {
+                            return None;
+                        }
+                    }
+                    if let Some(max) = condition.max {
+                        if value > max {
+                            return None;
+                        }
+                    }
+                    reasons.push(AggregateUpdateReason {
+                        code: "field_match".to_owned(),
+                        message: format!("{component}.{field} matched."),
+                    });
+                }
+                "groupCountAtLeast" => {
+                    let min_count = condition.min_count?;
+                    let count = entity
+                        .components
+                        .get("PopulationGroup")
+                        .and_then(|group| group.get("count"))
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0) as usize;
+                    if count < min_count {
+                        return None;
+                    }
+                    reasons.push(AggregateUpdateReason {
+                        code: "group_count".to_owned(),
+                        message: format!("Group count is at least {min_count}."),
+                    });
+                }
+                "weekEventMatches" => {
+                    if !week_events.iter().any(|event| {
+                        (condition.event_types.is_empty()
+                            || condition
+                                .event_types
+                                .iter()
+                                .any(|event_type| event_type == &event.event_type))
+                            && condition
+                                .event_tags
+                                .iter()
+                                .all(|tag| event.tags.iter().any(|event_tag| event_tag == tag))
+                    }) {
+                        return None;
+                    }
+                    reasons.push(AggregateUpdateReason {
+                        code: "week_event".to_owned(),
+                        message: "A matching event happened this week.".to_owned(),
+                    });
+                }
+                "simulationTierAtLeast" => {
+                    let tier = target_tier?;
+                    if condition.min.is_some_and(|min| i64::from(tier) < min) {
+                        return None;
+                    }
+                    reasons.push(AggregateUpdateReason {
+                        code: "simulation_tier".to_owned(),
+                        message: format!("Simulation tier is {tier}."),
+                    });
+                }
+                "simulationTierAtMost" => {
+                    let tier = target_tier?;
+                    if condition.max.is_some_and(|max| i64::from(tier) > max) {
+                        return None;
+                    }
+                    reasons.push(AggregateUpdateReason {
+                        code: "simulation_tier".to_owned(),
+                        message: format!("Simulation tier is {tier}."),
+                    });
+                }
+                _ => return None,
+            }
+        }
+        Some(reasons)
+    }
+
+    fn apply_aggregate_update_records(&mut self, records: &mut [AggregateUpdateRecord]) {
+        for record in records {
+            let Some(rule) = self.aggregate_update_rules.get(&record.rule_id).cloned() else {
+                continue;
+            };
+            let mut changes = Vec::new();
+            let mut events = Vec::new();
+            for effect in &rule.effects {
+                match effect.effect_type.as_str() {
+                    "modifyComponentField" => {
+                        let entity_ref = effect.data.get("entity").and_then(Value::as_str);
+                        let component = effect.data.get("component").and_then(Value::as_str);
+                        let field = effect.data.get("field").and_then(Value::as_str);
+                        let delta = effect.data.get("delta").and_then(Value::as_i64);
+                        let (Some(entity_ref), Some(component), Some(field), Some(delta)) =
+                            (entity_ref, component, field, delta)
+                        else {
+                            continue;
+                        };
+                        let Some(entity_def_name) =
+                            self.resolve_aggregate_entity_ref(entity_ref, record)
+                        else {
+                            continue;
+                        };
+                        if let Ok(mut field_changes) = self.modify_component_field_capped(
+                            &entity_def_name,
+                            component,
+                            field,
+                            delta,
+                            effect.data.get("min").and_then(Value::as_i64),
+                            effect.data.get("max").and_then(Value::as_i64),
+                        ) {
+                            changes.append(&mut field_changes);
+                        }
+                    }
+                    "modifyRelationshipField" => {
+                        if let Ok(mut relationship_changes) =
+                            self.apply_aggregate_relationship_effect(effect, record)
+                        {
+                            changes.append(&mut relationship_changes);
+                        }
+                    }
+                    "emitAggregateEvent" => {
+                        if let Some(event) = self.aggregate_event_from_effect(effect, record) {
+                            events.push(event);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(event_template) = &rule.event {
+                if let Some(event) = self.aggregate_event_from_template(event_template, record) {
+                    events.push(event);
+                }
+            }
+            if let Some(message) = &rule.output.message {
+                record.message = render_aggregate_message(message, self, record);
+            }
+            record.changes = changes;
+            record.events = events;
+        }
+    }
+
+    fn apply_aggregate_relationship_effect(
+        &mut self,
+        effect: &ActionEffect,
+        record: &AggregateUpdateRecord,
+    ) -> std::result::Result<Vec<StateChange>, ResolutionError> {
+        let Some(source_ref) = effect.data.get("source").and_then(Value::as_str) else {
+            return Ok(Vec::new());
+        };
+        let Some(target_ref) = effect.data.get("target").and_then(Value::as_str) else {
+            return Ok(Vec::new());
+        };
+        let Some(field) = effect.data.get("field").and_then(Value::as_str) else {
+            return Ok(Vec::new());
+        };
+        let Some(delta) = effect.data.get("delta").and_then(Value::as_i64) else {
+            return Ok(Vec::new());
+        };
+        let Some(source_def_name) = self.resolve_aggregate_entity_ref(source_ref, record) else {
+            return Ok(Vec::new());
+        };
+        let Some(target_def_name) = self.resolve_aggregate_entity_ref(target_ref, record) else {
+            return Ok(Vec::new());
+        };
+        let relationship_entity = self.find_relationship_entity(&source_def_name, &target_def_name);
+        let relationship_entity = if let Some(entity_id) = relationship_entity {
+            entity_id
+        } else if effect
+            .data
+            .get("createIfMissing")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            self.create_relationship_entity(&source_def_name, &target_def_name)
+        } else {
+            return Ok(Vec::new());
+        };
+        let relationship_def_name = self
+            .world
+            .entity(relationship_entity)
+            .map(|entity| entity.def_name.clone())
+            .unwrap_or_else(|| relationship_def_name(&source_def_name, &target_def_name));
+        self.modify_component_field_capped(
+            &relationship_def_name,
+            "Relationship",
+            field,
+            delta,
+            effect.data.get("min").and_then(Value::as_i64),
+            effect.data.get("max").and_then(Value::as_i64),
+        )
+    }
+
+    fn aggregate_event_from_effect(
+        &self,
+        effect: &ActionEffect,
+        record: &AggregateUpdateRecord,
+    ) -> Option<AggregateEventRecord> {
+        let event_type = effect.data.get("eventType").and_then(Value::as_str)?;
+        let source_ref = effect
+            .data
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or("target");
+        let target_ref = effect
+            .data
+            .get("target")
+            .and_then(Value::as_str)
+            .unwrap_or("target");
+        let location_ref = effect
+            .data
+            .get("location")
+            .and_then(Value::as_str)
+            .unwrap_or("target");
+        let source = self.resolve_aggregate_entity_ref(source_ref, record)?;
+        let target = self.resolve_aggregate_entity_ref(target_ref, record)?;
+        let location_ref = self.resolve_aggregate_entity_ref(location_ref, record)?;
+        let location = self
+            .event_location_for_def(record.sequence, &record.rule_id, &location_ref)
+            .ok()?;
+        let mut tags = Vec::new();
+        if let Some(definition) = self.event_definitions.get(event_type) {
+            append_unique_tags(&mut tags, &definition.default_tags);
+        }
+        if let Some(effect_tags) = effect.data.get("tags").and_then(Value::as_array) {
+            append_unique_tags(
+                &mut tags,
+                &effect_tags
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            );
+        }
+        Some(AggregateEventRecord {
+            event_type: event_type.to_owned(),
+            source,
+            target,
+            location,
+            tags,
+            payload: effect.data.get("payload").cloned().unwrap_or(Value::Null),
+        })
+    }
+
+    fn aggregate_event_from_template(
+        &self,
+        template: &AggregateEventTemplate,
+        record: &AggregateUpdateRecord,
+    ) -> Option<AggregateEventRecord> {
+        let mut tags = Vec::new();
+        if let Some(definition) = self.event_definitions.get(&template.event_type) {
+            append_unique_tags(&mut tags, &definition.default_tags);
+        }
+        append_unique_tags(&mut tags, &template.tags);
+        Some(AggregateEventRecord {
+            event_type: template.event_type.clone(),
+            source: record.target.clone(),
+            target: record.target.clone(),
+            location: self
+                .event_location_for_def(record.sequence, &record.rule_id, &record.target)
+                .ok()?,
+            tags,
+            payload: template.payload.clone(),
+        })
+    }
+
+    fn resolve_aggregate_entity_ref(
+        &self,
+        entity_ref: &str,
+        record: &AggregateUpdateRecord,
+    ) -> Option<String> {
+        match entity_ref {
+            "target" => Some(record.target.clone()),
+            "player" => self
+                .world
+                .entities
+                .iter()
+                .find(|entity| tag_values(&entity.components).contains(&"player"))
+                .map(|entity| entity.def_name.clone()),
+            literal => self
+                .world
+                .entity_for_def(literal)
+                .map(|entity| entity.def_name.clone()),
         }
     }
 }
@@ -4797,12 +11354,109 @@ impl Command {
     }
 }
 
+fn effective_goal_consequence_delay_weeks(timing: &GoalDeadlineConsequenceTiming) -> u64 {
+    if timing.mode == "delayed" {
+        timing.delay_weeks.max(1)
+    } else {
+        0
+    }
+}
+
+fn goal_consequence_timing_label(timing: &GoalDeadlineConsequenceTiming) -> String {
+    if timing.mode == "delayed" {
+        let delay = effective_goal_consequence_delay_weeks(timing);
+        format!(
+            "Delayed by {delay} week{}",
+            if delay == 1 { "" } else { "s" }
+        )
+    } else {
+        "Immediate consequence".to_owned()
+    }
+}
+
+fn goal_deadline_resolution_message(
+    goal: &GoalDefinition,
+    status: &str,
+    summary: &str,
+    apply_week: u64,
+) -> String {
+    if status == "failed" {
+        format!("Deadline fallout for {}: {summary}", goal.display_name)
+    } else {
+        format!(
+            "{} missed its deadline. Fallout is queued for Week {apply_week}: {summary}",
+            goal.display_name
+        )
+    }
+}
+
+fn goal_deadline_event_command(
+    slot: usize,
+    action_id: &str,
+    event_type: &str,
+    actor_def_name: &str,
+    primary_entity: &str,
+    goal: &GoalDefinition,
+    due_week: u64,
+    summary: Option<&str>,
+) -> Command {
+    Command::EmitEvent {
+        slot,
+        action_id: action_id.to_owned(),
+        event_type: event_type.to_owned(),
+        source_def_name: actor_def_name.to_owned(),
+        target_def_name: primary_entity.to_owned(),
+        location_ref_def_name: actor_def_name.to_owned(),
+        tags: vec!["goal".to_owned(), "deadline".to_owned()],
+        payload: serde_json::json!({
+            "goalID": &goal.goal_id,
+            "goalTitle": &goal.display_name,
+            "dueWeek": due_week,
+            "summary": summary,
+        }),
+    }
+}
+
 fn append_reactions_to_round(round: &mut RoundResolution, reaction_records: Vec<ReactionRecord>) {
     for reaction in reaction_records {
         round.commands.extend(reaction.commands.clone());
         round.changes.extend(reaction.changes.clone());
         round.errors.extend(reaction.errors.clone());
         round.reactions.push(reaction);
+    }
+}
+
+fn reaction_command_count(reaction_records: &[ReactionRecord]) -> usize {
+    reaction_records
+        .iter()
+        .filter(|record| record.errors.is_empty())
+        .map(|record| record.commands.len())
+        .sum()
+}
+
+fn reaction_records_for_report(
+    reaction_records: &[ReactionRecord],
+    limit: usize,
+) -> Vec<ReactionRecord> {
+    reaction_records
+        .iter()
+        .take(limit)
+        .cloned()
+        .map(|mut record| {
+            record.commands.clear();
+            record.changes.clear();
+            record
+        })
+        .collect()
+}
+
+fn append_rumor_spreads_to_round(
+    round: &mut RoundResolution,
+    rumor_spread_records: Vec<RumorSpreadRecord>,
+) {
+    for record in rumor_spread_records {
+        round.changes.extend(record.changes.clone());
+        round.rumor_spreads.push(record);
     }
 }
 
@@ -4824,6 +11478,33 @@ fn reaction_observer_scope(value: &str) -> Option<ReactionObserverScope> {
     }
 }
 
+fn rumor_propagation_timing(value: &str) -> Option<RumorPropagationTiming> {
+    match value {
+        "event" => Some(RumorPropagationTiming::Event),
+        "weeklyEnd" => Some(RumorPropagationTiming::WeeklyEnd),
+        _ => None,
+    }
+}
+
+fn aggregate_update_timing(value: &str) -> Option<AggregateUpdateTiming> {
+    match value {
+        "weeklyEnd" => Some(AggregateUpdateTiming::WeeklyEnd),
+        _ => None,
+    }
+}
+
+fn rumor_recipient_scope(value: &str) -> Option<RumorRecipientScope> {
+    match value {
+        "sameLocation" => Some(RumorRecipientScope::SameLocation),
+        "relationshipTargets" => Some(RumorRecipientScope::RelationshipTargets),
+        "clubmates" => Some(RumorRecipientScope::Clubmates),
+        "rumorSubject" => Some(RumorRecipientScope::RumorSubject),
+        "rumorLocationChildren" => Some(RumorRecipientScope::RumorLocationChildren),
+        "allNamedActors" => Some(RumorRecipientScope::AllNamedActors),
+        _ => None,
+    }
+}
+
 fn observer_scope_tags(query: &ReactionObserverQuery) -> Vec<String> {
     let mut tags = Vec::new();
     if let Some(tag) = &query.tag {
@@ -4831,6 +11512,65 @@ fn observer_scope_tags(query: &ReactionObserverQuery) -> Vec<String> {
     }
     tags.extend(query.tags.clone());
     tags
+}
+
+fn rumor_propagation_trigger_matches(
+    rule: &RumorPropagationRuleDefinition,
+    event: &EventRecord,
+) -> bool {
+    if !rule.trigger.event_types.is_empty()
+        && !rule
+            .trigger
+            .event_types
+            .iter()
+            .any(|event_type| event_type == &event.event_type)
+    {
+        return false;
+    }
+    if !rule.trigger.action_ids.is_empty()
+        && !rule
+            .trigger
+            .action_ids
+            .iter()
+            .any(|action_id| action_id == &event.action_id)
+    {
+        return false;
+    }
+    if !rule
+        .trigger
+        .all_tags
+        .iter()
+        .all(|tag| event.tags.iter().any(|event_tag| event_tag == tag))
+    {
+        return false;
+    }
+    if !rule.trigger.any_tags.is_empty()
+        && !rule
+            .trigger
+            .any_tags
+            .iter()
+            .any(|tag| event.tags.iter().any(|event_tag| event_tag == tag))
+    {
+        return false;
+    }
+
+    true
+}
+
+fn push_rumor_spread_reason(
+    reasons: &mut Vec<RumorSpreadReason>,
+    code: impl Into<String>,
+    message: impl Into<String>,
+    score: i64,
+) {
+    if score == 0 {
+        return;
+    }
+    reasons.push(RumorSpreadReason {
+        code: code.into(),
+        message: message.into(),
+        score,
+    });
 }
 
 fn reaction_trigger_matches(reaction: &ReactionDefinition, event: &EventRecord) -> bool {
@@ -4991,6 +11731,23 @@ fn resolve_reaction_entity_ref(
     }
 }
 
+fn resolve_rumor_entity_ref(
+    entity_ref: &str,
+    recipient_def_name: Option<&str>,
+    event: &EventRecord,
+    rumor_def_name: Option<&str>,
+) -> Option<String> {
+    match entity_ref {
+        "recipient" => recipient_def_name.map(str::to_owned),
+        "source" => Some(event.source.clone()),
+        "target" => Some(event.target.clone()),
+        "location" => Some(event.location.clone()),
+        "rumor" => rumor_def_name.map(str::to_owned),
+        literal if !literal.is_empty() => Some(literal.to_owned()),
+        _ => None,
+    }
+}
+
 impl NpcAiScoring {
     fn from_action(action: &ActionDefinition) -> std::result::Result<Self, NpcPlanningError> {
         let Some(value) = action.ai_scoring.as_ref() else {
@@ -5054,6 +11811,101 @@ fn npc_candidate_is_better(candidate: &NpcCandidate, best: &NpcCandidate) -> boo
             && candidate.total_weekly_cost == best.total_weekly_cost
             && candidate.action_id == best.action_id
             && candidate.target_def_name < best.target_def_name)
+}
+
+fn simulation_detail_candidate_cmp(
+    left: &SimulationDetailCandidate,
+    right: &SimulationDetailCandidate,
+) -> std::cmp::Ordering {
+    right
+        .forced_planned
+        .cmp(&left.forced_planned)
+        .then_with(|| right.score.cmp(&left.score))
+        .then_with(|| {
+            left.estimated_candidate_workload
+                .cmp(&right.estimated_candidate_workload)
+        })
+        .then_with(|| left.actor_def_name.cmp(&right.actor_def_name))
+}
+
+fn npc_candidate_provider_source_kind(source: &str) -> Option<NpcCandidateProviderSourceKind> {
+    match source {
+        "self" => Some(NpcCandidateProviderSourceKind::SelfTarget),
+        "fixedDefNames" => Some(NpcCandidateProviderSourceKind::FixedDefNames),
+        "byTags" => Some(NpcCandidateProviderSourceKind::ByTags),
+        "sameLocation" => Some(NpcCandidateProviderSourceKind::SameLocation),
+        "relationshipTargets" => Some(NpcCandidateProviderSourceKind::RelationshipTargets),
+        "nearbyTravel" => Some(NpcCandidateProviderSourceKind::NearbyTravel),
+        _ => None,
+    }
+}
+
+fn npc_candidate_matches_source_filters(
+    entity: &RuntimeEntity,
+    source: &NpcCandidateProviderSource,
+) -> bool {
+    for component in &source.all_components {
+        if !entity.components.contains_key(component) {
+            return false;
+        }
+    }
+
+    let tags = tag_values(&entity.components);
+    for tag in &source.all_tags {
+        if !tags.contains(&tag.as_str()) {
+            return false;
+        }
+    }
+    if !source.any_tags.is_empty()
+        && !source
+            .any_tags
+            .iter()
+            .any(|tag| tags.contains(&tag.as_str()))
+    {
+        return false;
+    }
+
+    true
+}
+
+fn collect_npc_candidate_def_names<'a>(
+    entities: impl IntoIterator<Item = &'a RuntimeEntity>,
+    source: &NpcCandidateProviderSource,
+) -> Vec<String> {
+    let mut candidates = Vec::new();
+    for entity in entities {
+        if !npc_candidate_matches_source_filters(entity, source) {
+            continue;
+        }
+        candidates.push(entity.def_name.clone());
+        if source
+            .max_candidates
+            .is_some_and(|max_candidates| candidates.len() >= max_candidates)
+        {
+            break;
+        }
+    }
+    candidates
+}
+
+fn record_npc_candidate_provider_diagnostic(
+    diagnostics: &mut Vec<NpcCandidateProviderDiagnostic>,
+    action_id: &str,
+    source: &str,
+    candidate_count: usize,
+) {
+    if let Some(existing) = diagnostics
+        .iter_mut()
+        .find(|diagnostic| diagnostic.action_id == action_id && diagnostic.source == source)
+    {
+        existing.candidate_count = existing.candidate_count.max(candidate_count);
+    } else {
+        diagnostics.push(NpcCandidateProviderDiagnostic {
+            action_id: action_id.to_owned(),
+            source: source.to_owned(),
+            candidate_count,
+        });
+    }
 }
 
 fn scoring_map(
@@ -5340,6 +12192,20 @@ pub fn load_core(data_root: impl AsRef<Path>) -> Result<LoadedGame> {
         "knowledge topic",
         |knowledge: &KnowledgeTopicDefinition| &knowledge.knowledge_id,
     )?;
+    let goal_definitions =
+        load_unique(&data_root.join("Goals"), "goal", |goal: &GoalDefinition| {
+            &goal.goal_id
+        })?;
+    let rumor_propagation_rules = load_unique(
+        &data_root.join("RumorPropagation"),
+        "rumor propagation rule",
+        |rule: &RumorPropagationRuleDefinition| &rule.rule_id,
+    )?;
+    let aggregate_update_rules = load_unique(
+        &data_root.join("AggregateUpdates"),
+        "aggregate update rule",
+        |rule: &AggregateUpdateRuleDefinition| &rule.rule_id,
+    )?;
     let entity_definitions = load_unique(
         &data_root.join("Defs"),
         "entity definition",
@@ -5362,10 +12228,34 @@ pub fn load_core(data_root: impl AsRef<Path>) -> Result<LoadedGame> {
         &effect_definitions,
     )?;
     validate_knowledge_definitions(&knowledge_definitions, &entity_definitions, &actions)?;
+    validate_goal_definitions(
+        &goal_definitions,
+        &entity_definitions,
+        &actions,
+        &knowledge_definitions,
+        &effect_definitions,
+        &event_definitions,
+        &templates,
+    )?;
+    validate_rumor_propagation_rules(
+        &rumor_propagation_rules,
+        &event_definitions,
+        &knowledge_definitions,
+    )?;
+    validate_aggregate_update_rules(
+        &aggregate_update_rules,
+        &event_definitions,
+        &effect_definitions,
+    )?;
     validate_action_knowledge_gates(&actions, &knowledge_definitions)?;
+    validate_action_candidate_providers(&actions, &entity_definitions)?;
     validate_travel_config(&configs)?;
+    validate_simulation_detail_config(&configs)?;
+    validate_calendar_config(&configs)?;
+    validate_ui_token_config(&configs)?;
     validate_action_travel_policies(&actions, &configs)?;
     validate_travel_scopes(&entity_definitions)?;
+    validate_simulation_detail_components(&entity_definitions)?;
     validate_location_references(&entity_definitions)?;
     validate_connection_references(&entity_definitions, &configs)?;
 
@@ -5380,10 +12270,15 @@ pub fn load_core(data_root: impl AsRef<Path>) -> Result<LoadedGame> {
         templates,
         reaction_definitions,
         knowledge_definitions,
+        goal_definitions,
+        rumor_propagation_rules,
+        aggregate_update_rules,
         entity_definitions,
         actions,
         world,
         clock: SaveClock::default(),
+        goal_states: Vec::new(),
+        generation_report: None,
     })
 }
 
@@ -5413,6 +12308,1460 @@ pub fn load_game_from_path(
     let text = fs::read_to_string(save_path)?;
     let save = serde_json::from_str(&text)?;
     LoadedGame::from_save_data(base_game, save)
+}
+
+pub fn load_generation_catalog(
+    data_root: impl AsRef<Path>,
+    generation_mod_roots: &[PathBuf],
+) -> Result<GenerationCatalog> {
+    let roots = generation_roots(data_root.as_ref(), generation_mod_roots)?;
+    let name_pools = load_generation_unique(
+        &roots,
+        Path::new("Generation").join("Names").as_path(),
+        "name pool",
+        |pool: &NamePoolDefinition| &pool.pool_id,
+    )?;
+    let profiles = load_generation_unique(
+        &roots,
+        Path::new("Generation").join("WorldProfiles").as_path(),
+        "world profile",
+        |profile: &WorldGenerationProfile| &profile.profile_id,
+    )?;
+    let recipes = load_generation_unique(
+        &roots,
+        Path::new("Generation").join("Recipes").as_path(),
+        "generation recipe",
+        |recipe: &GenerationRecipe| &recipe.recipe_id,
+    )?;
+
+    let catalog = GenerationCatalog {
+        name_pools,
+        profiles,
+        recipes,
+    };
+    validate_generation_catalog(&catalog)?;
+    Ok(catalog)
+}
+
+pub fn load_start_profile_catalog(
+    data_root: impl AsRef<Path>,
+    generation_mod_roots: &[PathBuf],
+) -> Result<StartProfileCatalogView> {
+    let data_root = data_root.as_ref();
+    let roots = generation_roots(data_root, generation_mod_roots)?;
+    let start_profiles = load_generation_unique(
+        &roots,
+        Path::new("StartProfiles"),
+        "start profile",
+        |profile: &StartProfileDefinition| &profile.profile_id,
+    )?;
+    let generation_catalog = load_generation_catalog(data_root, generation_mod_roots)?;
+    start_profile_catalog_view(start_profiles, generation_catalog)
+}
+
+fn start_profile_catalog_view(
+    start_profiles: IndexMap<String, StartProfileDefinition>,
+    generation_catalog: GenerationCatalog,
+) -> Result<StartProfileCatalogView> {
+    let generation_profiles = generation_catalog.catalog_view().profiles;
+    let mut seen_profile_ids = HashSet::new();
+    let mut seen_generation_profile_ids = HashSet::new();
+    let mut profiles = Vec::new();
+
+    for profile in start_profiles.values() {
+        let view = start_profile_view_from_definition(profile, &generation_profiles)?;
+        seen_profile_ids.insert(view.profile_id.clone());
+        if let Some(generation_profile_id) = &view.generation_profile_id {
+            seen_generation_profile_ids.insert(generation_profile_id.clone());
+        }
+        profiles.push(view);
+    }
+
+    for generation_profile in generation_profiles {
+        if seen_profile_ids.contains(&generation_profile.profile_id)
+            || seen_generation_profile_ids.contains(&generation_profile.profile_id)
+        {
+            continue;
+        }
+        profiles.push(StartProfileView {
+            profile_id: generation_profile.profile_id.clone(),
+            display_name: generation_profile.display_name.clone(),
+            kind: "generated".to_owned(),
+            summary: generation_profile.presentation.tagline.clone(),
+            presentation: generation_profile.presentation.clone(),
+            default_actor_def_name: None,
+            load_data_root: None,
+            generation_profile_id: Some(generation_profile.profile_id.clone()),
+            generation_profile: Some(generation_profile),
+        });
+    }
+
+    profiles.sort_by(|left, right| {
+        right
+            .presentation
+            .sort_priority
+            .unwrap_or_default()
+            .cmp(&left.presentation.sort_priority.unwrap_or_default())
+            .then_with(|| {
+                start_profile_kind_rank(&right.kind).cmp(&start_profile_kind_rank(&left.kind))
+            })
+            .then_with(|| left.display_name.cmp(&right.display_name))
+    });
+
+    Ok(StartProfileCatalogView { profiles })
+}
+
+fn start_profile_view_from_definition(
+    profile: &StartProfileDefinition,
+    generation_profiles: &[GenerationProfileSummaryView],
+) -> Result<StartProfileView> {
+    if profile.profile_id.trim().is_empty()
+        || profile.display_name.trim().is_empty()
+        || profile.kind.trim().is_empty()
+    {
+        return Err(GenerationError::Invalid {
+            id: profile.profile_id.clone(),
+            message: "profileID, displayName, and kind must be non-empty".to_owned(),
+        }
+        .into());
+    }
+
+    match profile.kind.as_str() {
+        "story" => Ok(StartProfileView {
+            profile_id: profile.profile_id.clone(),
+            display_name: profile.display_name.clone(),
+            kind: profile.kind.clone(),
+            summary: profile.summary.clone(),
+            presentation: profile.presentation.clone(),
+            default_actor_def_name: profile.default_actor_def_name.clone(),
+            load_data_root: profile.load_data_root.clone(),
+            generation_profile_id: None,
+            generation_profile: None,
+        }),
+        "generated" => {
+            let Some(generation_profile_id) = profile.generation_profile_id.as_deref() else {
+                return Err(GenerationError::Invalid {
+                    id: profile.profile_id.clone(),
+                    message: "generated start profiles require generationProfileID".to_owned(),
+                }
+                .into());
+            };
+            let generation_profile = generation_profiles
+                .iter()
+                .find(|candidate| candidate.profile_id == generation_profile_id)
+                .cloned()
+                .ok_or_else(|| GenerationError::UnknownProfile {
+                    profile_id: generation_profile_id.to_owned(),
+                })?;
+            Ok(StartProfileView {
+                profile_id: profile.profile_id.clone(),
+                display_name: profile.display_name.clone(),
+                kind: profile.kind.clone(),
+                summary: profile
+                    .summary
+                    .clone()
+                    .or_else(|| generation_profile.presentation.tagline.clone()),
+                presentation: merge_start_profile_presentation(
+                    &generation_profile.presentation,
+                    &profile.presentation,
+                ),
+                default_actor_def_name: profile.default_actor_def_name.clone(),
+                load_data_root: profile.load_data_root.clone(),
+                generation_profile_id: Some(generation_profile_id.to_owned()),
+                generation_profile: Some(generation_profile),
+            })
+        }
+        other => Err(GenerationError::Invalid {
+            id: profile.profile_id.clone(),
+            message: format!("unsupported start profile kind `{other}`"),
+        }
+        .into()),
+    }
+}
+
+fn merge_start_profile_presentation(
+    base: &UiPresentation,
+    override_presentation: &UiPresentation,
+) -> UiPresentation {
+    UiPresentation {
+        tone: override_presentation
+            .tone
+            .clone()
+            .or_else(|| base.tone.clone()),
+        icon: override_presentation
+            .icon
+            .clone()
+            .or_else(|| base.icon.clone()),
+        short_label: override_presentation
+            .short_label
+            .clone()
+            .or_else(|| base.short_label.clone()),
+        category_label: override_presentation
+            .category_label
+            .clone()
+            .or_else(|| base.category_label.clone()),
+        sort_priority: override_presentation.sort_priority.or(base.sort_priority),
+        page_subtitle: override_presentation
+            .page_subtitle
+            .clone()
+            .or_else(|| base.page_subtitle.clone()),
+        tagline: override_presentation
+            .tagline
+            .clone()
+            .or_else(|| base.tagline.clone()),
+        details: if override_presentation.details.is_empty() {
+            base.details.clone()
+        } else {
+            override_presentation.details.clone()
+        },
+    }
+}
+
+fn start_profile_kind_rank(kind: &str) -> i64 {
+    match kind {
+        "story" => 2,
+        "generated" => 1,
+        _ => 0,
+    }
+}
+
+pub fn generate_world(
+    data_root: impl AsRef<Path>,
+    generation_mod_roots: &[PathBuf],
+    profile_id: &str,
+    seed: &str,
+) -> Result<GeneratedWorld> {
+    generate_world_observed(
+        data_root,
+        generation_mod_roots,
+        profile_id,
+        seed,
+        &mut |_| {},
+    )
+}
+
+pub fn generate_world_observed<F>(
+    data_root: impl AsRef<Path>,
+    generation_mod_roots: &[PathBuf],
+    profile_id: &str,
+    seed: &str,
+    progress: &mut F,
+) -> Result<GeneratedWorld>
+where
+    F: FnMut(GenerateWorldProgress),
+{
+    let data_root = data_root.as_ref();
+    progress(GenerateWorldProgress::new(
+        GenerateWorldProgressPhase::LoadingCatalog,
+        "Loading generation catalog...",
+    ));
+    let catalog = load_generation_catalog(data_root, generation_mod_roots)?;
+    progress(GenerateWorldProgress::new(
+        GenerateWorldProgressPhase::LoadingCore,
+        "Loading core world data...",
+    ));
+    let mut game = load_core(data_root).map_err(|error| GenerationError::BaseLoad {
+        message: error.to_string(),
+    })?;
+    progress(GenerateWorldProgress::new(
+        GenerateWorldProgressPhase::ValidatingProfile,
+        "Validating generation profile...",
+    ));
+    let profile =
+        catalog
+            .profiles
+            .get(profile_id)
+            .ok_or_else(|| GenerationError::UnknownProfile {
+                profile_id: profile_id.to_owned(),
+            })?;
+
+    for anchor in &profile.required_anchors {
+        if game.world.entity_for_def(anchor).is_none() {
+            return Err(GenerationError::UnknownRequiredAnchor {
+                profile_id: profile.profile_id.clone(),
+                def_name: anchor.clone(),
+            }
+            .into());
+        }
+    }
+
+    for recipe_id in &profile.required_recipes {
+        if !catalog.recipes.contains_key(recipe_id) {
+            return Err(GenerationError::UnknownRequiredRecipe {
+                profile_id: profile.profile_id.clone(),
+                recipe_id: recipe_id.clone(),
+            }
+            .into());
+        }
+    }
+
+    let mut report = GenerationReport {
+        seed: seed.to_owned(),
+        profile_id: profile.profile_id.clone(),
+        profile_display_name: profile.display_name.clone(),
+        ..GenerationReport::default()
+    };
+    let required_recipes = profile
+        .required_recipes
+        .iter()
+        .map(String::as_str)
+        .collect::<HashSet<_>>();
+
+    let recipe_total = catalog.recipes.len();
+    for (recipe_index, recipe) in catalog.recipes.values().enumerate() {
+        progress(GenerateWorldProgress::with_position(
+            GenerateWorldProgressPhase::GeneratingRecipes,
+            format!(
+                "Generating {} recipe {} of {}...",
+                recipe.kind,
+                recipe_index + 1,
+                recipe_total
+            ),
+            recipe_index + 1,
+            recipe_total,
+        ));
+        if let Some(reason) = generation_recipe_skip_reason(&game, profile, recipe, seed) {
+            if required_recipes.contains(recipe.recipe_id.as_str()) {
+                return Err(GenerationError::RequiredRecipeSkipped {
+                    recipe_id: recipe.recipe_id.clone(),
+                    reason,
+                }
+                .into());
+            }
+            report.skipped_recipes.push(GenerationSkippedRecipe {
+                recipe_id: recipe.recipe_id.clone(),
+                reason,
+            });
+            continue;
+        }
+
+        let count = generation_recipe_count(&game, profile, recipe, seed)?;
+        let mut created_for_recipe = 0usize;
+        for ordinal in 0..count {
+            let parent_def_name = select_generation_parent(&game, recipe, seed, ordinal)?;
+            if let Some(reason) =
+                generation_parent_skip_reason(&game, recipe, parent_def_name.as_deref())
+            {
+                report.skipped_recipes.push(GenerationSkippedRecipe {
+                    recipe_id: recipe.recipe_id.clone(),
+                    reason,
+                });
+                continue;
+            }
+
+            let generated = generate_entity_from_recipe(
+                &mut game,
+                &catalog,
+                profile,
+                recipe,
+                seed,
+                ordinal,
+                parent_def_name.as_deref(),
+            )?;
+            increment_generation_count(&mut report.created_counts, &recipe.kind);
+            if let Some(budget) = &recipe.count.fill_budget {
+                increment_generation_count(&mut report.created_counts, budget);
+            }
+            report.created_entities.push(generated);
+            created_for_recipe += 1;
+        }
+
+        if required_recipes.contains(recipe.recipe_id.as_str()) && created_for_recipe == 0 {
+            return Err(GenerationError::RequiredRecipeSkipped {
+                recipe_id: recipe.recipe_id.clone(),
+                reason: "recipe created no entities".to_owned(),
+            }
+            .into());
+        }
+
+        game.world.rebuild_indexes();
+    }
+
+    progress(GenerateWorldProgress::new(
+        GenerateWorldProgressPhase::Finalizing,
+        "Finalizing generated world...",
+    ));
+    game.world.rebuild_indexes();
+    validate_saved_entities(&game.world.entities).map_err(|error| GenerationError::Failed {
+        message: error.to_string(),
+    })?;
+
+    game.generation_report = Some(report.clone());
+    Ok(GeneratedWorld { game, report })
+}
+
+fn generation_roots(data_root: &Path, generation_mod_roots: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    if !data_root.is_dir() {
+        return Err(GenerationError::DataRootMissing {
+            path: data_root.display().to_string(),
+        }
+        .into());
+    }
+
+    let mut roots = vec![data_root.to_path_buf()];
+    for root in generation_mod_roots {
+        if !root.is_dir() {
+            return Err(GenerationError::DataRootMissing {
+                path: root.display().to_string(),
+            }
+            .into());
+        }
+        roots.push(root.clone());
+    }
+    Ok(roots)
+}
+
+fn load_generation_unique<T, F>(
+    roots: &[PathBuf],
+    relative_dir: &Path,
+    kind: &'static str,
+    id_selector: F,
+) -> Result<IndexMap<String, T>>
+where
+    T: DeserializeOwned,
+    F: Fn(&T) -> &str,
+{
+    let mut loaded = IndexMap::new();
+    let mut source_paths: IndexMap<String, PathBuf> = IndexMap::new();
+
+    for root in roots {
+        for path in json_paths(&root.join(relative_dir))? {
+            let text = fs::read_to_string(&path)
+                .with_context(|| format!("failed to read {}", path.display()))?;
+            let item: T = serde_json::from_str(&text)
+                .with_context(|| format!("failed to parse {}", path.display()))?;
+            let id = id_selector(&item).to_owned();
+            if let Some(first_path) = source_paths.get(&id) {
+                return Err(GenerationError::Duplicate {
+                    kind,
+                    id,
+                    first_path: first_path.display().to_string(),
+                    new_path: path.display().to_string(),
+                }
+                .into());
+            }
+
+            source_paths.insert(id.clone(), path);
+            loaded.insert(id, item);
+        }
+    }
+
+    Ok(loaded)
+}
+
+fn validate_generation_catalog(catalog: &GenerationCatalog) -> Result<()> {
+    let mut name_entry_ids = HashSet::new();
+    for pool in catalog.name_pools.values() {
+        if pool.pool_id.is_empty() {
+            return Err(GenerationError::Invalid {
+                id: "<name pool>".to_owned(),
+                message: "poolID must be non-empty".to_owned(),
+            }
+            .into());
+        }
+        if !matches!(pool.name_type.as_str(), "first" | "middle" | "last") {
+            return Err(GenerationError::Invalid {
+                id: pool.pool_id.clone(),
+                message: format!("unsupported nameType `{}`", pool.name_type),
+            }
+            .into());
+        }
+        if pool.entries.is_empty() {
+            return Err(GenerationError::Invalid {
+                id: pool.pool_id.clone(),
+                message: "name pool must contain at least one entry".to_owned(),
+            }
+            .into());
+        }
+        for entry in &pool.entries {
+            if entry.id.is_empty() || entry.value.is_empty() {
+                return Err(GenerationError::Invalid {
+                    id: pool.pool_id.clone(),
+                    message: "name entry id and value must be non-empty".to_owned(),
+                }
+                .into());
+            }
+            if entry.weight == 0 {
+                return Err(GenerationError::Invalid {
+                    id: entry.id.clone(),
+                    message: "name entry weight must be positive".to_owned(),
+                }
+                .into());
+            }
+            if !name_entry_ids.insert(entry.id.clone()) {
+                return Err(GenerationError::Duplicate {
+                    kind: "name entry",
+                    id: entry.id.clone(),
+                    first_path: "<generation catalog>".to_owned(),
+                    new_path: "<generation catalog>".to_owned(),
+                }
+                .into());
+            }
+        }
+    }
+
+    for profile in catalog.profiles.values() {
+        if profile.profile_id.is_empty() || profile.display_name.is_empty() {
+            return Err(GenerationError::Invalid {
+                id: profile.profile_id.clone(),
+                message: "profileID and displayName must be non-empty".to_owned(),
+            }
+            .into());
+        }
+        for recipe_id in &profile.required_recipes {
+            if !catalog.recipes.contains_key(recipe_id) {
+                return Err(GenerationError::UnknownRequiredRecipe {
+                    profile_id: profile.profile_id.clone(),
+                    recipe_id: recipe_id.clone(),
+                }
+                .into());
+            }
+        }
+    }
+
+    for recipe in catalog.recipes.values() {
+        validate_generation_recipe(recipe)?;
+    }
+
+    Ok(())
+}
+
+fn validate_generation_recipe(recipe: &GenerationRecipe) -> Result<()> {
+    if recipe.recipe_id.is_empty() {
+        return Err(GenerationError::Invalid {
+            id: "<generation recipe>".to_owned(),
+            message: "recipeID must be non-empty".to_owned(),
+        }
+        .into());
+    }
+    if !matches!(
+        recipe.kind.as_str(),
+        "actor" | "place" | "group" | "relationship" | "rumor"
+    ) {
+        return Err(GenerationError::Invalid {
+            id: recipe.recipe_id.clone(),
+            message: format!("unsupported kind `{}`", recipe.kind),
+        }
+        .into());
+    }
+    let count_modes = [
+        recipe.count.fixed.is_some(),
+        recipe.count.fill_budget.is_some(),
+        recipe.count.min.is_some() || recipe.count.max.is_some(),
+    ]
+    .into_iter()
+    .filter(|mode| *mode)
+    .count();
+    if count_modes > 1 {
+        return Err(GenerationError::Invalid {
+            id: recipe.recipe_id.clone(),
+            message: "count must use only one of fixed, fillBudget, or min/max".to_owned(),
+        }
+        .into());
+    }
+    if let (Some(min), Some(max)) = (recipe.count.min, recipe.count.max) {
+        if min > max {
+            return Err(GenerationError::Invalid {
+                id: recipe.recipe_id.clone(),
+                message: "count.min must be less than or equal to count.max".to_owned(),
+            }
+            .into());
+        }
+    }
+    if let Some(chance) = recipe.conditions.chance {
+        if !(0.0..=1.0).contains(&chance) {
+            return Err(GenerationError::Invalid {
+                id: recipe.recipe_id.clone(),
+                message: "conditions.chance must be between 0 and 1".to_owned(),
+            }
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn generation_recipe_skip_reason(
+    game: &LoadedGame,
+    profile: &WorldGenerationProfile,
+    recipe: &GenerationRecipe,
+    seed: &str,
+) -> Option<String> {
+    for required in &recipe.conditions.requires_entity {
+        if game.world.entity_for_def(required).is_none() {
+            return Some(format!("missing required entity `{required}`"));
+        }
+    }
+    if !recipe.conditions.requires_any_entity_with_tags.is_empty()
+        && !game.world.entities.iter().any(|entity| {
+            let tags = tag_values(&entity.components);
+            recipe
+                .conditions
+                .requires_any_entity_with_tags
+                .iter()
+                .all(|tag| tags.contains(&tag.as_str()))
+        })
+    {
+        return Some(format!(
+            "no entity has required tags {:?}",
+            recipe.conditions.requires_any_entity_with_tags
+        ));
+    }
+    if let Some(population) = recipe.conditions.requires_population_at_least {
+        if game.world.entities.len() < population {
+            return Some(format!(
+                "population {} is below required {population}",
+                game.world.entities.len()
+            ));
+        }
+    }
+    if let Some(min_scale) = recipe.conditions.min_profile_scale {
+        if profile.scale.unwrap_or_default() < min_scale {
+            return Some(format!(
+                "profile scale {} is below required {min_scale}",
+                profile.scale.unwrap_or_default()
+            ));
+        }
+    }
+    if recipe.conditions.unique
+        && game.world.entities.iter().any(|entity| {
+            entity
+                .components
+                .get("Generation")
+                .and_then(|generation| generation.get("recipeID"))
+                .and_then(Value::as_str)
+                == Some(recipe.recipe_id.as_str())
+        })
+    {
+        return Some("unique recipe already generated".to_owned());
+    }
+    if let Some(chance) = recipe.conditions.chance {
+        let roll = stable_unit_interval(&[seed, &recipe.recipe_id, "chance"]);
+        if roll >= chance {
+            return Some(format!("chance roll {roll:.4} did not pass {chance:.4}"));
+        }
+    }
+    None
+}
+
+fn generation_parent_skip_reason(
+    game: &LoadedGame,
+    recipe: &GenerationRecipe,
+    parent_def_name: Option<&str>,
+) -> Option<String> {
+    if recipe.conditions.requires_ancestor_tags.is_empty()
+        && recipe.conditions.forbids_ancestor_tags.is_empty()
+        && recipe.conditions.max_per_parent.is_none()
+    {
+        return None;
+    }
+    let Some(parent_def_name) = parent_def_name else {
+        return Some("recipe requires a parent for ancestor conditions".to_owned());
+    };
+    if !recipe.conditions.requires_ancestor_tags.is_empty()
+        && !parent_or_ancestor_has_tags(
+            game,
+            parent_def_name,
+            &recipe.conditions.requires_ancestor_tags,
+        )
+    {
+        return Some(format!(
+            "parent `{parent_def_name}` lacks required ancestor tags {:?}",
+            recipe.conditions.requires_ancestor_tags
+        ));
+    }
+    if !recipe.conditions.forbids_ancestor_tags.is_empty()
+        && parent_or_ancestor_has_tags(
+            game,
+            parent_def_name,
+            &recipe.conditions.forbids_ancestor_tags,
+        )
+    {
+        return Some(format!(
+            "parent `{parent_def_name}` has forbidden ancestor tags {:?}",
+            recipe.conditions.forbids_ancestor_tags
+        ));
+    }
+    if let Some(max_per_parent) = recipe.conditions.max_per_parent {
+        let current =
+            game.world
+                .entities
+                .iter()
+                .filter(|entity| {
+                    location_parent_id_from_components(&entity.components) == Some(parent_def_name)
+                        && entity.components.get("Generation").and_then(|generation| {
+                            generation.get("recipeID").and_then(Value::as_str)
+                        }) == Some(recipe.recipe_id.as_str())
+                })
+                .count();
+        if current >= max_per_parent {
+            return Some(format!(
+                "parent `{parent_def_name}` already has {current} generated entities for recipe"
+            ));
+        }
+    }
+    None
+}
+
+fn generation_recipe_count(
+    game: &LoadedGame,
+    profile: &WorldGenerationProfile,
+    recipe: &GenerationRecipe,
+    seed: &str,
+) -> Result<usize> {
+    if let Some(fixed) = recipe.count.fixed {
+        return Ok(fixed);
+    }
+    if let Some(budget) = &recipe.count.fill_budget {
+        let target =
+            profile
+                .budgets
+                .get(budget)
+                .copied()
+                .ok_or_else(|| GenerationError::Invalid {
+                    id: recipe.recipe_id.clone(),
+                    message: format!("count.fillBudget references unknown budget `{budget}`"),
+                })?;
+        let current = generation_budget_current_count(game, budget);
+        return Ok(target.saturating_sub(current));
+    }
+    if recipe.count.min.is_some() || recipe.count.max.is_some() {
+        let min = recipe.count.min.unwrap_or(0);
+        let max = recipe.count.max.unwrap_or(min);
+        if min > max {
+            return Err(GenerationError::Invalid {
+                id: recipe.recipe_id.clone(),
+                message: "count.min must be less than or equal to count.max".to_owned(),
+            }
+            .into());
+        }
+        let span = max - min + 1;
+        return Ok(min + stable_index(span, &[seed, &recipe.recipe_id, "count"]));
+    }
+    Ok(1)
+}
+
+fn generation_budget_current_count(game: &LoadedGame, budget: &str) -> usize {
+    match budget {
+        "students" => count_entities_with_tag(game, "student"),
+        "staff" => count_entities_with_tag(game, "staff"),
+        "publicPlaces" => count_entities_with_tag(game, "location"),
+        "clubs" => game
+            .world
+            .entities
+            .iter()
+            .filter(|entity| {
+                tag_values(&entity.components).contains(&"club")
+                    && !entity.components.contains_key("Relationship")
+            })
+            .count(),
+        "rumors" => count_entities_with_tag(game, "rumor"),
+        "populationGroups" => game.world.entities_with_component("PopulationGroup").len(),
+        "relationshipLinks" => game.world.entities_with_component("Relationship").len(),
+        _ => 0,
+    }
+}
+
+fn count_entities_with_tag(game: &LoadedGame, tag: &str) -> usize {
+    game.world.entities_with_tag(tag).len()
+}
+
+fn select_generation_parent(
+    game: &LoadedGame,
+    recipe: &GenerationRecipe,
+    seed: &str,
+    ordinal: usize,
+) -> Result<Option<String>> {
+    if let Some(parent) = &recipe.placement.parent_def_name {
+        if game.world.entity_for_def(parent).is_none() {
+            return Err(GenerationError::Invalid {
+                id: recipe.recipe_id.clone(),
+                message: format!("placement.parentDefName references unknown entity `{parent}`"),
+            }
+            .into());
+        }
+        return Ok(Some(parent.clone()));
+    }
+    if let Some(query) = &recipe.placement.parent_query {
+        let candidates = query_entities(game, query);
+        if candidates.is_empty() {
+            return Err(GenerationError::Invalid {
+                id: recipe.recipe_id.clone(),
+                message: "placement.parentQuery matched no entities".to_owned(),
+            }
+            .into());
+        }
+        let index = stable_index(
+            candidates.len(),
+            &[seed, &recipe.recipe_id, &ordinal.to_string(), "parent"],
+        );
+        return Ok(Some(candidates[index].clone()));
+    }
+    Ok(None)
+}
+
+#[derive(Debug, Clone)]
+struct GenerationTemplateContext {
+    seed: String,
+    profile_id: String,
+    recipe_id: String,
+    ordinal: usize,
+    parent_def_name: Option<String>,
+    first_name: Option<String>,
+    middle_name: Option<String>,
+    last_name: Option<String>,
+    full_name: Option<String>,
+    source_def_name: Option<String>,
+    target_def_name: Option<String>,
+}
+
+fn generate_entity_from_recipe(
+    game: &mut LoadedGame,
+    catalog: &GenerationCatalog,
+    profile: &WorldGenerationProfile,
+    recipe: &GenerationRecipe,
+    seed: &str,
+    ordinal: usize,
+    parent_def_name: Option<&str>,
+) -> Result<GeneratedEntityReference> {
+    let mut context = GenerationTemplateContext {
+        seed: seed.to_owned(),
+        profile_id: profile.profile_id.clone(),
+        recipe_id: recipe.recipe_id.clone(),
+        ordinal,
+        parent_def_name: parent_def_name.map(str::to_owned),
+        first_name: None,
+        middle_name: None,
+        last_name: None,
+        full_name: None,
+        source_def_name: None,
+        target_def_name: None,
+    };
+
+    let mut components = IndexMap::new();
+    for (component_name, component_template) in &recipe.components {
+        let component = generate_component_value(
+            game,
+            catalog,
+            profile,
+            recipe,
+            &mut context,
+            component_name,
+            component_template,
+            component_name,
+        )?;
+        components.insert(component_name.clone(), component);
+    }
+
+    merge_recipe_tags(&mut components, &recipe.tags);
+    if let Some(parent_def_name) = parent_def_name {
+        ensure_location_parent(&mut components, parent_def_name);
+    }
+
+    let generation_component = serde_json::json!({
+        "profileID": profile.profile_id,
+        "recipeID": recipe.recipe_id,
+        "seed": seed,
+        "ordinal": ordinal + 1
+    });
+    components.insert("Generation".to_owned(), generation_component);
+
+    let template = recipe
+        .def_name_template
+        .as_deref()
+        .unwrap_or_else(|| default_def_name_template(&recipe.kind));
+    let def_name = render_generation_template(template, &context);
+    if game.entity_definitions.contains_key(&def_name) {
+        return Err(GenerationError::Failed {
+            message: format!("generated duplicate defName `{def_name}`"),
+        }
+        .into());
+    }
+
+    let id = EntityId(
+        game.world
+            .entities
+            .iter()
+            .map(|entity| entity.id.0)
+            .max()
+            .unwrap_or(0)
+            + 1,
+    );
+    let entity = RuntimeEntity {
+        id,
+        def_name: def_name.clone(),
+        components: components.clone(),
+    };
+    game.entity_definitions.insert(
+        def_name.clone(),
+        EntityDefinition {
+            def_name: def_name.clone(),
+            components: components.clone(),
+            presentation: UiPresentation::default(),
+        },
+    );
+    game.world.entities.push(entity);
+
+    Ok(GeneratedEntityReference {
+        def_name,
+        kind: recipe.kind.clone(),
+        recipe_id: recipe.recipe_id.clone(),
+    })
+}
+
+fn default_def_name_template(kind: &str) -> &'static str {
+    match kind {
+        "actor" => "Actor_Generated_{index}",
+        "place" => "Zone_Generated_{index}",
+        "group" => "Group_Generated_{index}",
+        "relationship" => "Relationship_Generated_{index}",
+        "rumor" => "Rumor_Generated_{index}",
+        _ => "Entity_Generated_{index}",
+    }
+}
+
+fn generate_component_value(
+    game: &LoadedGame,
+    catalog: &GenerationCatalog,
+    profile: &WorldGenerationProfile,
+    recipe: &GenerationRecipe,
+    context: &mut GenerationTemplateContext,
+    component_name: &str,
+    value: &Value,
+    path: &str,
+) -> Result<Value> {
+    if component_name == "Relationship" {
+        if let Some(object) = value.as_object() {
+            return generate_relationship_component(
+                game, catalog, profile, recipe, context, object,
+            );
+        }
+    }
+    generate_template_value(game, catalog, profile, recipe, context, value, path)
+}
+
+fn generate_relationship_component(
+    game: &LoadedGame,
+    catalog: &GenerationCatalog,
+    profile: &WorldGenerationProfile,
+    recipe: &GenerationRecipe,
+    context: &mut GenerationTemplateContext,
+    object: &Map<String, Value>,
+) -> Result<Value> {
+    let mut generated = Map::new();
+    if let Some(value) = object.get("sourceID") {
+        let source = generate_template_value(
+            game,
+            catalog,
+            profile,
+            recipe,
+            context,
+            value,
+            "Relationship.sourceID",
+        )?;
+        if let Some(source_def_name) = source.as_str() {
+            context.source_def_name = Some(source_def_name.to_owned());
+        }
+        generated.insert("sourceID".to_owned(), source);
+    }
+    if let Some(value) = object.get("targetID") {
+        let target = generate_template_value(
+            game,
+            catalog,
+            profile,
+            recipe,
+            context,
+            value,
+            "Relationship.targetID",
+        )?;
+        if let Some(target_def_name) = target.as_str() {
+            context.target_def_name = Some(target_def_name.to_owned());
+        }
+        generated.insert("targetID".to_owned(), target);
+    }
+    for (key, value) in object {
+        if key == "sourceID" || key == "targetID" {
+            continue;
+        }
+        generated.insert(
+            key.clone(),
+            generate_template_value(
+                game,
+                catalog,
+                profile,
+                recipe,
+                context,
+                value,
+                &format!("Relationship.{key}"),
+            )?,
+        );
+    }
+    Ok(Value::Object(generated))
+}
+
+fn generate_template_value(
+    game: &LoadedGame,
+    catalog: &GenerationCatalog,
+    profile: &WorldGenerationProfile,
+    recipe: &GenerationRecipe,
+    context: &mut GenerationTemplateContext,
+    value: &Value,
+    path: &str,
+) -> Result<Value> {
+    if let Some(object) = value.as_object() {
+        if let Some(generate) = object.get("generate").and_then(Value::as_str) {
+            return generate_directive_value(
+                game, catalog, profile, recipe, context, object, generate, path,
+            );
+        }
+
+        let mut generated = Map::new();
+        for (key, value) in object {
+            generated.insert(
+                key.clone(),
+                generate_template_value(
+                    game,
+                    catalog,
+                    profile,
+                    recipe,
+                    context,
+                    value,
+                    &format!("{path}.{key}"),
+                )?,
+            );
+        }
+        return Ok(Value::Object(generated));
+    }
+
+    if let Some(array) = value.as_array() {
+        return Ok(Value::Array(
+            array
+                .iter()
+                .enumerate()
+                .map(|(index, item)| {
+                    generate_template_value(
+                        game,
+                        catalog,
+                        profile,
+                        recipe,
+                        context,
+                        item,
+                        &format!("{path}[{index}]"),
+                    )
+                })
+                .collect::<Result<Vec<_>>>()?,
+        ));
+    }
+
+    Ok(value.clone())
+}
+
+fn generate_directive_value(
+    game: &LoadedGame,
+    catalog: &GenerationCatalog,
+    profile: &WorldGenerationProfile,
+    recipe: &GenerationRecipe,
+    context: &mut GenerationTemplateContext,
+    object: &Map<String, Value>,
+    generate: &str,
+    path: &str,
+) -> Result<Value> {
+    match generate {
+        "name" => {
+            let name_type = object
+                .get("nameType")
+                .and_then(Value::as_str)
+                .ok_or_else(|| GenerationError::Invalid {
+                    id: recipe.recipe_id.clone(),
+                    message: format!("{path}.nameType is required"),
+                })?;
+            let tags = generation_directive_tags(object, profile);
+            let selected = select_name(catalog, name_type, &tags, context, path)?;
+            match name_type {
+                "first" => context.first_name = Some(selected.clone()),
+                "middle" => context.middle_name = Some(selected.clone()),
+                "last" => context.last_name = Some(selected.clone()),
+                _ => {}
+            }
+            Ok(Value::String(selected))
+        }
+        "fullName" => {
+            let first_tags = generation_directive_named_tags(object, "firstTags", profile);
+            let last_tags = generation_directive_named_tags(object, "lastTags", profile);
+            let first = select_name(catalog, "first", &first_tags, context, "fullName.first")?;
+            let last = select_name(catalog, "last", &last_tags, context, "fullName.last")?;
+            let full = format!("{first} {last}");
+            context.first_name = Some(first);
+            context.last_name = Some(last);
+            context.full_name = Some(full.clone());
+            Ok(Value::String(full))
+        }
+        "intRange" => {
+            let min = object.get("min").and_then(Value::as_i64).ok_or_else(|| {
+                GenerationError::Invalid {
+                    id: recipe.recipe_id.clone(),
+                    message: format!("{path}.min is required"),
+                }
+            })?;
+            let max = object.get("max").and_then(Value::as_i64).ok_or_else(|| {
+                GenerationError::Invalid {
+                    id: recipe.recipe_id.clone(),
+                    message: format!("{path}.max is required"),
+                }
+            })?;
+            if min > max {
+                return Err(GenerationError::Invalid {
+                    id: recipe.recipe_id.clone(),
+                    message: format!("{path}.min must be <= max"),
+                }
+                .into());
+            }
+            let span = (max - min + 1) as usize;
+            let value = min
+                + stable_index(
+                    span,
+                    &[
+                        &context.seed,
+                        &context.recipe_id,
+                        &context.ordinal.to_string(),
+                        path,
+                    ],
+                ) as i64;
+            Ok(Value::Number(value.into()))
+        }
+        "pickOne" => {
+            let values = object
+                .get("values")
+                .and_then(Value::as_array)
+                .ok_or_else(|| GenerationError::Invalid {
+                    id: recipe.recipe_id.clone(),
+                    message: format!("{path}.values must be an array"),
+                })?;
+            if values.is_empty() {
+                return Err(GenerationError::Invalid {
+                    id: recipe.recipe_id.clone(),
+                    message: format!("{path}.values must not be empty"),
+                }
+                .into());
+            }
+            let index = stable_index(
+                values.len(),
+                &[
+                    &context.seed,
+                    &context.recipe_id,
+                    &context.ordinal.to_string(),
+                    path,
+                ],
+            );
+            Ok(values[index].clone())
+        }
+        "entityRef" => {
+            let query_value = object
+                .get("query")
+                .ok_or_else(|| GenerationError::Invalid {
+                    id: recipe.recipe_id.clone(),
+                    message: format!("{path}.query is required"),
+                })?;
+            let query: GenerationEntityQuery = serde_json::from_value(query_value.clone())?;
+            let selected = select_entity_ref(game, &query, context, path)?;
+            Ok(Value::String(selected))
+        }
+        "template" => {
+            let text = object.get("text").and_then(Value::as_str).ok_or_else(|| {
+                GenerationError::Invalid {
+                    id: recipe.recipe_id.clone(),
+                    message: format!("{path}.text is required"),
+                }
+            })?;
+            Ok(Value::String(render_generation_template(text, context)))
+        }
+        other => Err(GenerationError::Invalid {
+            id: recipe.recipe_id.clone(),
+            message: format!("unsupported generator `{other}` at {path}"),
+        }
+        .into()),
+    }
+}
+
+fn generation_directive_tags(
+    object: &Map<String, Value>,
+    profile: &WorldGenerationProfile,
+) -> Vec<String> {
+    generation_directive_named_tags(object, "tags", profile)
+}
+
+fn generation_directive_named_tags(
+    object: &Map<String, Value>,
+    field: &str,
+    profile: &WorldGenerationProfile,
+) -> Vec<String> {
+    let tags = object
+        .get(field)
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    if tags.is_empty() {
+        profile.default_name_tags.clone()
+    } else {
+        tags
+    }
+}
+
+fn select_name(
+    catalog: &GenerationCatalog,
+    name_type: &str,
+    tags: &[String],
+    context: &GenerationTemplateContext,
+    path: &str,
+) -> Result<String> {
+    let entries = catalog
+        .name_pools
+        .values()
+        .filter(|pool| pool.name_type == name_type)
+        .flat_map(|pool| pool.entries.iter())
+        .filter(|entry| {
+            tags.iter()
+                .all(|tag| entry.tags.iter().any(|candidate| candidate == tag))
+        })
+        .collect::<Vec<_>>();
+    if entries.is_empty() {
+        return Err(GenerationError::Failed {
+            message: format!("no `{name_type}` names match tags {tags:?}"),
+        }
+        .into());
+    }
+    let total_weight = entries.iter().map(|entry| entry.weight).sum::<u64>();
+    let mut roll = generation_stable_hash(&[
+        &context.seed,
+        &context.recipe_id,
+        &context.ordinal.to_string(),
+        path,
+        name_type,
+    ]) % total_weight;
+    for entry in entries {
+        if roll < entry.weight {
+            return Ok(entry.value.clone());
+        }
+        roll -= entry.weight;
+    }
+    unreachable!("weighted name selection should return before exhausting entries")
+}
+
+fn select_entity_ref(
+    game: &LoadedGame,
+    query: &GenerationEntityQuery,
+    context: &GenerationTemplateContext,
+    path: &str,
+) -> Result<String> {
+    let mut candidates = query_entities(game, query);
+    if path.ends_with("targetID") {
+        if let Some(source_def_name) = context.source_def_name.as_deref() {
+            candidates.retain(|candidate| candidate != source_def_name);
+        }
+    }
+    if candidates.is_empty() {
+        return Err(GenerationError::Failed {
+            message: format!("entityRef at {path} matched no entities"),
+        }
+        .into());
+    }
+    let index = stable_index(
+        candidates.len(),
+        &[
+            &context.seed,
+            &context.recipe_id,
+            &context.ordinal.to_string(),
+            path,
+        ],
+    );
+    Ok(candidates[index].clone())
+}
+
+fn query_entities(game: &LoadedGame, query: &GenerationEntityQuery) -> Vec<String> {
+    game.world
+        .entities
+        .iter()
+        .filter(|entity| entity_matches_generation_query(entity, query))
+        .map(|entity| entity.def_name.clone())
+        .collect()
+}
+
+fn entity_matches_generation_query(entity: &RuntimeEntity, query: &GenerationEntityQuery) -> bool {
+    if !query
+        .all_components
+        .iter()
+        .all(|component| entity.components.contains_key(component))
+    {
+        return false;
+    }
+    let tags = tag_values(&entity.components);
+    if !query
+        .all_tags
+        .iter()
+        .all(|tag| tags.contains(&tag.as_str()))
+    {
+        return false;
+    }
+    if !query.any_tags.is_empty()
+        && !query
+            .any_tags
+            .iter()
+            .any(|tag| tags.contains(&tag.as_str()))
+    {
+        return false;
+    }
+    true
+}
+
+fn merge_recipe_tags(components: &mut IndexMap<String, Value>, tags: &[String]) {
+    if tags.is_empty() {
+        return;
+    }
+    let tags_component = components
+        .entry("Tags".to_owned())
+        .or_insert_with(|| serde_json::json!({ "values": [] }));
+    if !tags_component.is_object() {
+        *tags_component = serde_json::json!({ "values": [] });
+    }
+    let object = tags_component
+        .as_object_mut()
+        .expect("Tags component should be an object");
+    let values = object
+        .entry("values".to_owned())
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if !values.is_array() {
+        *values = Value::Array(Vec::new());
+    }
+    let values = values
+        .as_array_mut()
+        .expect("Tags.values should be an array");
+    for tag in tags {
+        if !values.iter().any(|value| value.as_str() == Some(tag)) {
+            values.push(Value::String(tag.clone()));
+        }
+    }
+}
+
+fn ensure_location_parent(components: &mut IndexMap<String, Value>, parent_def_name: &str) {
+    let location = components
+        .entry("Location".to_owned())
+        .or_insert_with(|| serde_json::json!({}));
+    if !location.is_object() {
+        *location = serde_json::json!({});
+    }
+    location
+        .as_object_mut()
+        .expect("Location should be an object")
+        .entry("parentID".to_owned())
+        .or_insert_with(|| Value::String(parent_def_name.to_owned()));
+}
+
+fn parent_or_ancestor_has_tags(game: &LoadedGame, parent_def_name: &str, tags: &[String]) -> bool {
+    let mut current = Some(parent_def_name.to_owned());
+    let mut visited = HashSet::new();
+    while let Some(def_name) = current {
+        if !visited.insert(def_name.clone()) {
+            return false;
+        }
+        let Some(entity) = game.world.entity_for_def(&def_name) else {
+            return false;
+        };
+        let entity_tags = tag_values(&entity.components);
+        if tags.iter().all(|tag| entity_tags.contains(&tag.as_str())) {
+            return true;
+        }
+        current = location_parent_id_from_components(&entity.components).map(str::to_owned);
+    }
+    false
+}
+
+fn render_generation_template(template: &str, context: &GenerationTemplateContext) -> String {
+    let index = format!("{:04}", context.ordinal + 1);
+    let raw_index = (context.ordinal + 1).to_string();
+    let replacements = [
+        ("{index}", index.as_str()),
+        ("{ordinal}", raw_index.as_str()),
+        ("{profileID}", context.profile_id.as_str()),
+        ("{recipeID}", context.recipe_id.as_str()),
+        (
+            "{parentDefName}",
+            context.parent_def_name.as_deref().unwrap_or(""),
+        ),
+        ("{firstName}", context.first_name.as_deref().unwrap_or("")),
+        ("{middleName}", context.middle_name.as_deref().unwrap_or("")),
+        ("{lastName}", context.last_name.as_deref().unwrap_or("")),
+        ("{fullName}", context.full_name.as_deref().unwrap_or("")),
+        (
+            "{sourceDefName}",
+            context.source_def_name.as_deref().unwrap_or(""),
+        ),
+        (
+            "{targetDefName}",
+            context.target_def_name.as_deref().unwrap_or(""),
+        ),
+    ];
+    let mut rendered = template.to_owned();
+    for (placeholder, value) in replacements {
+        rendered = rendered.replace(placeholder, value);
+    }
+    rendered
+}
+
+fn increment_generation_count(counts: &mut IndexMap<String, usize>, key: &str) {
+    *counts.entry(key.to_owned()).or_default() += 1;
+}
+
+fn stable_index(len: usize, parts: &[&str]) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    (generation_stable_hash(parts) as usize) % len
+}
+
+fn stable_unit_interval(parts: &[&str]) -> f64 {
+    (generation_stable_hash(parts) % 10_000) as f64 / 10_000.0
+}
+
+fn generation_stable_hash(parts: &[&str]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for part in parts {
+        for byte in part.as_bytes() {
+            hash ^= *byte as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        hash ^= 0xff;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn default_generation_weight() -> u64 {
+    1
+}
+
+fn default_rumor_propagation_timing() -> String {
+    "event".to_owned()
+}
+
+fn default_rumor_recipient_scope() -> String {
+    "sameLocation".to_owned()
+}
+
+fn default_aggregate_update_timing() -> String {
+    "weeklyEnd".to_owned()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_one_i64() -> i64 {
+    1
 }
 
 fn load_unique<T, F>(dir: &Path, kind: &'static str, id_selector: F) -> Result<IndexMap<String, T>>
@@ -5504,6 +13853,16 @@ fn validate_travel_config(configs: &IndexMap<String, ConfigDefinition>) -> Resul
     Ok(())
 }
 
+fn validate_simulation_detail_config(configs: &IndexMap<String, ConfigDefinition>) -> Result<()> {
+    if configs.contains_key("core.simulation_detail_rules") {
+        simulation_detail_rules_from_configs(configs)
+            .map(|_| ())
+            .map_err(|message| LoadError::InvalidSimulationDetailConfig { message })?;
+    }
+
+    Ok(())
+}
+
 fn validate_action_travel_policies(
     actions: &IndexMap<String, ActionDefinition>,
     configs: &IndexMap<String, ConfigDefinition>,
@@ -5541,6 +13900,23 @@ fn validate_travel_scopes(entity_definitions: &IndexMap<String, EntityDefinition
                 message,
             }
         })?;
+    }
+
+    Ok(())
+}
+
+fn validate_simulation_detail_components(
+    entity_definitions: &IndexMap<String, EntityDefinition>,
+) -> Result<()> {
+    for definition in entity_definitions.values() {
+        if let Some(detail) = definition.components.get("SimulationDetail") {
+            simulation_detail_minimum_tier_from_value(detail)
+                .and_then(|_| simulation_detail_force_planned_from_value(detail).map(|_| ()))
+                .map_err(|message| LoadError::InvalidSimulationDetail {
+                    def_name: definition.def_name.clone(),
+                    message,
+                })?;
+        }
     }
 
     Ok(())
@@ -5909,6 +14285,583 @@ fn validate_knowledge_definitions(
     Ok(())
 }
 
+fn validate_goal_definitions(
+    goal_definitions: &IndexMap<String, GoalDefinition>,
+    entity_definitions: &IndexMap<String, EntityDefinition>,
+    actions: &IndexMap<String, ActionDefinition>,
+    knowledge_definitions: &IndexMap<String, KnowledgeTopicDefinition>,
+    effect_definitions: &IndexMap<String, EffectDefinition>,
+    event_definitions: &IndexMap<String, EventDefinition>,
+    templates: &IndexMap<String, TemplateDefinition>,
+) -> Result<()> {
+    for goal in goal_definitions.values() {
+        if goal.goal_id.trim().is_empty()
+            || goal.display_name.trim().is_empty()
+            || goal.kind.trim().is_empty()
+            || goal.summary.trim().is_empty()
+        {
+            return Err(LoadError::InvalidGoal {
+                goal_id: goal.goal_id.clone(),
+                message: "goalID, displayName, kind, and summary must be non-empty".to_owned(),
+            }
+            .into());
+        }
+        for entity_def_name in &goal.related_entities {
+            if !entity_definitions.contains_key(entity_def_name) {
+                return Err(LoadError::GoalUnknownEntity {
+                    goal_id: goal.goal_id.clone(),
+                    entity_def_name: entity_def_name.clone(),
+                }
+                .into());
+            }
+        }
+        for action_id in &goal.suggested_actions {
+            if !actions.contains_key(action_id) {
+                return Err(LoadError::GoalUnknownAction {
+                    goal_id: goal.goal_id.clone(),
+                    action_id: action_id.clone(),
+                }
+                .into());
+            }
+        }
+        for recommendation in &goal.recommended_actions {
+            if !actions.contains_key(&recommendation.action_id) {
+                return Err(LoadError::GoalUnknownAction {
+                    goal_id: goal.goal_id.clone(),
+                    action_id: recommendation.action_id.clone(),
+                }
+                .into());
+            }
+            if !entity_definitions.contains_key(&recommendation.target_def_name) {
+                return Err(LoadError::GoalUnknownEntity {
+                    goal_id: goal.goal_id.clone(),
+                    entity_def_name: recommendation.target_def_name.clone(),
+                }
+                .into());
+            }
+            if recommendation.reason.trim().is_empty() {
+                return Err(LoadError::InvalidGoal {
+                    goal_id: goal.goal_id.clone(),
+                    message: "recommendedActions.reason must be non-empty".to_owned(),
+                }
+                .into());
+            }
+        }
+        if let Some(deadline) = &goal.deadline {
+            if deadline.due_week == 0 {
+                return Err(LoadError::InvalidGoal {
+                    goal_id: goal.goal_id.clone(),
+                    message: "deadline.dueWeek must be greater than 0".to_owned(),
+                }
+                .into());
+            }
+        }
+        if let Some(consequence) = &goal.deadline_consequence {
+            if consequence.summary.trim().is_empty() {
+                return Err(LoadError::InvalidGoal {
+                    goal_id: goal.goal_id.clone(),
+                    message: "deadlineConsequence.summary must be non-empty".to_owned(),
+                }
+                .into());
+            }
+            if !matches!(consequence.timing.mode.as_str(), "immediate" | "delayed") {
+                return Err(LoadError::InvalidGoal {
+                    goal_id: goal.goal_id.clone(),
+                    message: format!(
+                        "deadlineConsequence.timing.mode `{}` must be immediate or delayed",
+                        consequence.timing.mode
+                    ),
+                }
+                .into());
+            }
+            if let Some(primary_entity) = &consequence.primary_entity {
+                if !entity_definitions.contains_key(primary_entity) {
+                    return Err(LoadError::GoalUnknownEntity {
+                        goal_id: goal.goal_id.clone(),
+                        entity_def_name: primary_entity.clone(),
+                    }
+                    .into());
+                }
+            }
+            for effect in &consequence.effects {
+                validate_goal_consequence_effect(
+                    goal,
+                    consequence,
+                    effect,
+                    entity_definitions,
+                    effect_definitions,
+                    event_definitions,
+                    templates,
+                )?;
+            }
+        }
+        for knowledge_id in [&goal.knowledge_gate, &goal.completion_knowledge]
+            .into_iter()
+            .flatten()
+        {
+            if !knowledge_definitions.contains_key(knowledge_id) {
+                return Err(LoadError::GoalUnknownKnowledge {
+                    goal_id: goal.goal_id.clone(),
+                    knowledge_id: knowledge_id.clone(),
+                }
+                .into());
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_goal_consequence_effect(
+    goal: &GoalDefinition,
+    consequence: &GoalDeadlineConsequenceDefinition,
+    effect: &ActionEffect,
+    entity_definitions: &IndexMap<String, EntityDefinition>,
+    effect_definitions: &IndexMap<String, EffectDefinition>,
+    event_definitions: &IndexMap<String, EventDefinition>,
+    templates: &IndexMap<String, TemplateDefinition>,
+) -> Result<()> {
+    let Some(effect_definition) = effect_definitions.get(&effect.effect_type) else {
+        return Err(LoadError::InvalidGoal {
+            goal_id: goal.goal_id.clone(),
+            message: format!(
+                "deadlineConsequence uses unregistered effect type `{}`",
+                effect.effect_type
+            ),
+        }
+        .into());
+    };
+    if effect_definition.executor != "engine"
+        || !matches!(
+            effect.effect_type.as_str(),
+            "modifyComponentField"
+                | "modifyRelationshipField"
+                | "emitEvent"
+                | "createOutputRequest"
+        )
+    {
+        return Err(LoadError::InvalidGoal {
+            goal_id: goal.goal_id.clone(),
+            message: format!(
+                "deadlineConsequence uses unsupported effect `{}`",
+                effect.effect_type
+            ),
+        }
+        .into());
+    }
+    if goal_effect_uses_target_reference(effect) && consequence.primary_entity.is_none() {
+        return Err(LoadError::InvalidGoal {
+            goal_id: goal.goal_id.clone(),
+            message: "deadlineConsequence.primaryEntity is required when effects use `target`"
+                .to_owned(),
+        }
+        .into());
+    }
+
+    match effect.effect_type.as_str() {
+        "modifyComponentField" => {
+            validate_goal_effect_required_string(goal, effect, "entity")?;
+            validate_goal_effect_required_string(goal, effect, "component")?;
+            validate_goal_effect_required_string(goal, effect, "field")?;
+            if effect.data.get("delta").and_then(Value::as_i64).is_none() {
+                return Err(LoadError::InvalidGoal {
+                    goal_id: goal.goal_id.clone(),
+                    message: "modifyComponentField.delta must be an integer".to_owned(),
+                }
+                .into());
+            }
+            validate_goal_effect_entity_ref(goal, effect, "entity", entity_definitions)?;
+        }
+        "modifyRelationshipField" => {
+            validate_goal_effect_required_string(goal, effect, "source")?;
+            validate_goal_effect_required_string(goal, effect, "target")?;
+            validate_goal_effect_required_string(goal, effect, "field")?;
+            if effect.data.get("delta").and_then(Value::as_i64).is_none() {
+                return Err(LoadError::InvalidGoal {
+                    goal_id: goal.goal_id.clone(),
+                    message: "modifyRelationshipField.delta must be an integer".to_owned(),
+                }
+                .into());
+            }
+            validate_goal_effect_entity_ref(goal, effect, "source", entity_definitions)?;
+            validate_goal_effect_entity_ref(goal, effect, "target", entity_definitions)?;
+        }
+        "emitEvent" => {
+            let event_type = validate_goal_effect_required_string(goal, effect, "eventType")?;
+            if !event_definitions.contains_key(&event_type) {
+                return Err(LoadError::InvalidGoal {
+                    goal_id: goal.goal_id.clone(),
+                    message: format!("emitEvent references unknown event type `{event_type}`"),
+                }
+                .into());
+            }
+            validate_goal_effect_required_string(goal, effect, "source")?;
+            validate_goal_effect_required_string(goal, effect, "target")?;
+            validate_goal_effect_required_string(goal, effect, "location")?;
+            validate_goal_effect_entity_ref(goal, effect, "source", entity_definitions)?;
+            validate_goal_effect_entity_ref(goal, effect, "target", entity_definitions)?;
+            validate_goal_effect_entity_ref(goal, effect, "location", entity_definitions)?;
+        }
+        "createOutputRequest" => {
+            let template_id = validate_goal_effect_required_string(goal, effect, "templateID")?;
+            if !templates.contains_key(&template_id) {
+                return Err(LoadError::InvalidGoal {
+                    goal_id: goal.goal_id.clone(),
+                    message: format!(
+                        "createOutputRequest references unknown template `{template_id}`"
+                    ),
+                }
+                .into());
+            }
+            let Some(bindings) = effect.data.get("bindings").and_then(Value::as_object) else {
+                return Err(LoadError::InvalidGoal {
+                    goal_id: goal.goal_id.clone(),
+                    message: "createOutputRequest.bindings must be an object".to_owned(),
+                }
+                .into());
+            };
+            for (binding_name, entity_ref) in bindings {
+                let Some(entity_ref) = entity_ref.as_str() else {
+                    return Err(LoadError::InvalidGoal {
+                        goal_id: goal.goal_id.clone(),
+                        message: format!(
+                            "createOutputRequest.bindings.{binding_name} must be a string"
+                        ),
+                    }
+                    .into());
+                };
+                validate_goal_entity_ref_literal(goal, entity_ref, entity_definitions)?;
+            }
+        }
+        _ => {}
+    }
+
+    Ok(())
+}
+
+fn validate_goal_effect_required_string(
+    goal: &GoalDefinition,
+    effect: &ActionEffect,
+    field: &str,
+) -> Result<String> {
+    effect
+        .data
+        .get(field)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            LoadError::InvalidGoal {
+                goal_id: goal.goal_id.clone(),
+                message: format!("{}.{} must be a string", effect.effect_type, field),
+            }
+            .into()
+        })
+}
+
+fn validate_goal_effect_entity_ref(
+    goal: &GoalDefinition,
+    effect: &ActionEffect,
+    field: &str,
+    entity_definitions: &IndexMap<String, EntityDefinition>,
+) -> Result<()> {
+    let entity_ref = validate_goal_effect_required_string(goal, effect, field)?;
+    validate_goal_entity_ref_literal(goal, &entity_ref, entity_definitions)
+}
+
+fn validate_goal_entity_ref_literal(
+    goal: &GoalDefinition,
+    entity_ref: &str,
+    entity_definitions: &IndexMap<String, EntityDefinition>,
+) -> Result<()> {
+    if matches!(entity_ref, "actor" | "target") || entity_ref.is_empty() {
+        return Ok(());
+    }
+    if entity_definitions.contains_key(entity_ref) {
+        Ok(())
+    } else {
+        Err(LoadError::GoalUnknownEntity {
+            goal_id: goal.goal_id.clone(),
+            entity_def_name: entity_ref.to_owned(),
+        }
+        .into())
+    }
+}
+
+fn goal_effect_uses_target_reference(effect: &ActionEffect) -> bool {
+    effect.data.values().any(value_contains_target_reference)
+}
+
+fn value_contains_target_reference(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text == "target",
+        Value::Array(values) => values.iter().any(value_contains_target_reference),
+        Value::Object(values) => values.values().any(value_contains_target_reference),
+        _ => false,
+    }
+}
+
+fn validate_rumor_propagation_rules(
+    rules: &IndexMap<String, RumorPropagationRuleDefinition>,
+    event_definitions: &IndexMap<String, EventDefinition>,
+    knowledge_definitions: &IndexMap<String, KnowledgeTopicDefinition>,
+) -> Result<()> {
+    for rule in rules.values() {
+        let Some(timing) = rumor_propagation_timing(&rule.trigger.timing) else {
+            return Err(LoadError::RumorPropagationInvalidTiming {
+                rule_id: rule.rule_id.clone(),
+                timing: rule.trigger.timing.clone(),
+            }
+            .into());
+        };
+        if rumor_recipient_scope(&rule.recipient_query.scope).is_none() {
+            return Err(LoadError::RumorPropagationInvalidScope {
+                rule_id: rule.rule_id.clone(),
+                scope: rule.recipient_query.scope.clone(),
+            }
+            .into());
+        }
+        for event_type in &rule.trigger.event_types {
+            if !event_definitions.contains_key(event_type) {
+                return Err(LoadError::RumorPropagationUnknownEventType {
+                    rule_id: rule.rule_id.clone(),
+                    event_type: event_type.clone(),
+                }
+                .into());
+            }
+        }
+        if let Some(knowledge_id) = &rule.knowledge_effect.knowledge_id {
+            if !knowledge_definitions.contains_key(knowledge_id) {
+                return Err(LoadError::RumorPropagationUnknownKnowledge {
+                    rule_id: rule.rule_id.clone(),
+                    knowledge_id: knowledge_id.clone(),
+                }
+                .into());
+            }
+        }
+        if timing == RumorPropagationTiming::Event && rule.knowledge_effect.knowledge_delta <= 0 {
+            return Err(LoadError::RumorPropagationInvalidCap {
+                rule_id: rule.rule_id.clone(),
+                message: "knowledgeDelta must be positive for event spread rules".to_owned(),
+            }
+            .into());
+        }
+        if rule.knowledge_effect.max_knowledge_value < rule.knowledge_effect.knowledge_delta {
+            return Err(LoadError::RumorPropagationInvalidCap {
+                rule_id: rule.rule_id.clone(),
+                message: "maxKnowledgeValue must be at least knowledgeDelta".to_owned(),
+            }
+            .into());
+        }
+        if rule
+            .recipient_query
+            .max_recipients_per_event
+            .is_some_and(|max| max == 0)
+        {
+            return Err(LoadError::RumorPropagationInvalidCap {
+                rule_id: rule.rule_id.clone(),
+                message: "maxRecipientsPerEvent must be greater than 0".to_owned(),
+            }
+            .into());
+        }
+        if rule
+            .recipient_query
+            .max_recipients_per_week
+            .is_some_and(|max| max == 0)
+        {
+            return Err(LoadError::RumorPropagationInvalidCap {
+                rule_id: rule.rule_id.clone(),
+                message: "maxRecipientsPerWeek must be greater than 0".to_owned(),
+            }
+            .into());
+        }
+        for effect in &rule.relationship_effects {
+            if effect.source.is_empty() || effect.target.is_empty() || effect.field.is_empty() {
+                return Err(LoadError::RumorPropagationInvalidRelationshipEffect {
+                    rule_id: rule.rule_id.clone(),
+                    message: "source, target, and field must be non-empty".to_owned(),
+                }
+                .into());
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_aggregate_update_rules(
+    rules: &IndexMap<String, AggregateUpdateRuleDefinition>,
+    event_definitions: &IndexMap<String, EventDefinition>,
+    effect_definitions: &IndexMap<String, EffectDefinition>,
+) -> Result<()> {
+    for rule in rules.values() {
+        if aggregate_update_timing(&rule.timing).is_none() {
+            return Err(LoadError::AggregateUpdateInvalidTiming {
+                rule_id: rule.rule_id.clone(),
+                timing: rule.timing.clone(),
+            }
+            .into());
+        }
+        for tier in &rule.detail_tiers {
+            if *tier > 3 {
+                return Err(LoadError::AggregateUpdateInvalidTier {
+                    rule_id: rule.rule_id.clone(),
+                    message: format!("detail tier {tier} must be between 0 and 3"),
+                }
+                .into());
+            }
+        }
+        if rule.target_query.kinds.is_empty()
+            && rule.target_query.all_tags.is_empty()
+            && rule.target_query.any_tags.is_empty()
+            && rule.target_query.all_components.is_empty()
+            && !rule.target_query.population_groups
+            && !rule.target_query.named_actors
+        {
+            return Err(LoadError::AggregateUpdateInvalidTargetQuery {
+                rule_id: rule.rule_id.clone(),
+                message: "targetQuery must specify at least one selector".to_owned(),
+            }
+            .into());
+        }
+        for condition in &rule.conditions {
+            if !matches!(
+                condition.condition_type.as_str(),
+                "hasComponent"
+                    | "hasTag"
+                    | "componentFieldAtLeast"
+                    | "componentFieldAtMost"
+                    | "groupCountAtLeast"
+                    | "weekEventMatches"
+                    | "simulationTierAtLeast"
+                    | "simulationTierAtMost"
+            ) {
+                return Err(LoadError::AggregateUpdateInvalidTargetQuery {
+                    rule_id: rule.rule_id.clone(),
+                    message: format!("unsupported condition `{}`", condition.condition_type),
+                }
+                .into());
+            }
+            for event_type in &condition.event_types {
+                if !event_definitions.contains_key(event_type) {
+                    return Err(LoadError::AggregateUpdateUnknownEventType {
+                        rule_id: rule.rule_id.clone(),
+                        event_type: event_type.clone(),
+                    }
+                    .into());
+                }
+            }
+        }
+        for effect in &rule.effects {
+            let Some(effect_definition) = effect_definitions.get(&effect.effect_type) else {
+                return Err(LoadError::AggregateUpdateUnregisteredEffect {
+                    rule_id: rule.rule_id.clone(),
+                    effect_type: effect.effect_type.clone(),
+                }
+                .into());
+            };
+            if effect_definition.executor != "engine"
+                || !matches!(
+                    effect.effect_type.as_str(),
+                    "modifyComponentField" | "modifyRelationshipField" | "emitAggregateEvent"
+                )
+            {
+                return Err(LoadError::AggregateUpdateUnsupportedEffect {
+                    rule_id: rule.rule_id.clone(),
+                    effect_type: effect.effect_type.clone(),
+                }
+                .into());
+            }
+            validate_aggregate_effect_data(rule, effect, event_definitions)?;
+        }
+        if let Some(event) = &rule.event {
+            if !event_definitions.contains_key(&event.event_type) {
+                return Err(LoadError::AggregateUpdateUnknownEventType {
+                    rule_id: rule.rule_id.clone(),
+                    event_type: event.event_type.clone(),
+                }
+                .into());
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_aggregate_effect_data(
+    rule: &AggregateUpdateRuleDefinition,
+    effect: &ActionEffect,
+    event_definitions: &IndexMap<String, EventDefinition>,
+) -> Result<()> {
+    match effect.effect_type.as_str() {
+        "modifyComponentField" => {
+            for field in ["entity", "component", "field"] {
+                if effect.data.get(field).and_then(Value::as_str).is_none() {
+                    return Err(LoadError::AggregateUpdateInvalidEffect {
+                        rule_id: rule.rule_id.clone(),
+                        message: format!("modifyComponentField.{field} must be a string"),
+                    }
+                    .into());
+                }
+            }
+            if effect.data.get("delta").and_then(Value::as_i64).is_none() {
+                return Err(LoadError::AggregateUpdateInvalidEffect {
+                    rule_id: rule.rule_id.clone(),
+                    message: "modifyComponentField.delta must be an integer".to_owned(),
+                }
+                .into());
+            }
+            if let (Some(min), Some(max)) = (
+                effect.data.get("min").and_then(Value::as_i64),
+                effect.data.get("max").and_then(Value::as_i64),
+            ) {
+                if min > max {
+                    return Err(LoadError::AggregateUpdateInvalidEffect {
+                        rule_id: rule.rule_id.clone(),
+                        message: "modifyComponentField.min must be <= max".to_owned(),
+                    }
+                    .into());
+                }
+            }
+        }
+        "modifyRelationshipField" => {
+            for field in ["source", "target", "field"] {
+                if effect.data.get(field).and_then(Value::as_str).is_none() {
+                    return Err(LoadError::AggregateUpdateInvalidEffect {
+                        rule_id: rule.rule_id.clone(),
+                        message: format!("modifyRelationshipField.{field} must be a string"),
+                    }
+                    .into());
+                }
+            }
+            if effect.data.get("delta").and_then(Value::as_i64).is_none() {
+                return Err(LoadError::AggregateUpdateInvalidEffect {
+                    rule_id: rule.rule_id.clone(),
+                    message: "modifyRelationshipField.delta must be an integer".to_owned(),
+                }
+                .into());
+            }
+        }
+        "emitAggregateEvent" => {
+            let Some(event_type) = effect.data.get("eventType").and_then(Value::as_str) else {
+                return Err(LoadError::AggregateUpdateInvalidEffect {
+                    rule_id: rule.rule_id.clone(),
+                    message: "emitAggregateEvent.eventType must be a string".to_owned(),
+                }
+                .into());
+            };
+            if !event_definitions.contains_key(event_type) {
+                return Err(LoadError::AggregateUpdateUnknownEventType {
+                    rule_id: rule.rule_id.clone(),
+                    event_type: event_type.to_owned(),
+                }
+                .into());
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn validate_action_knowledge_gates(
     actions: &IndexMap<String, ActionDefinition>,
     knowledge_definitions: &IndexMap<String, KnowledgeTopicDefinition>,
@@ -5929,10 +14882,66 @@ fn validate_action_knowledge_gates(
     Ok(())
 }
 
+fn validate_action_candidate_providers(
+    actions: &IndexMap<String, ActionDefinition>,
+    entity_definitions: &IndexMap<String, EntityDefinition>,
+) -> Result<()> {
+    for action in actions.values() {
+        let Some(provider) = &action.npc_candidate_provider else {
+            continue;
+        };
+        if provider.sources.is_empty() {
+            return Err(LoadError::InvalidNpcCandidateProvider {
+                action_id: action.action_id.clone(),
+                message: "sources must contain at least one provider source".to_owned(),
+            }
+            .into());
+        }
+        for source in &provider.sources {
+            if npc_candidate_provider_source_kind(&source.source).is_none() {
+                return Err(LoadError::InvalidNpcCandidateProvider {
+                    action_id: action.action_id.clone(),
+                    message: format!("unknown provider source `{}`", source.source),
+                }
+                .into());
+            }
+            if source.max_candidates == Some(0) {
+                return Err(LoadError::InvalidNpcCandidateProvider {
+                    action_id: action.action_id.clone(),
+                    message: "maxCandidates must be greater than 0".to_owned(),
+                }
+                .into());
+            }
+            if source.source == "fixedDefNames" && source.fixed_def_names.is_empty() {
+                return Err(LoadError::InvalidNpcCandidateProvider {
+                    action_id: action.action_id.clone(),
+                    message: "fixedDefNames source requires fixedDefNames".to_owned(),
+                }
+                .into());
+            }
+            for target_def_name in &source.fixed_def_names {
+                if !entity_definitions.contains_key(target_def_name) {
+                    return Err(LoadError::NpcCandidateUnknownFixedTarget {
+                        action_id: action.action_id.clone(),
+                        target_def_name: target_def_name.clone(),
+                    }
+                    .into());
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
 fn is_supported_engine_effect(effect_type: &str) -> bool {
     matches!(
         effect_type,
-        "modifyComponentField" | "modifyRelationshipField" | "createOutputRequest" | "emitEvent"
+        "modifyComponentField"
+            | "modifyRelationshipField"
+            | "createOutputRequest"
+            | "emitEvent"
+            | "emitAggregateEvent"
     )
 }
 
@@ -5997,6 +15006,65 @@ fn location_parent_id_from_components(components: &IndexMap<String, Value>) -> O
         .and_then(Value::as_str)
 }
 
+fn relationship_pair_from_components(components: &IndexMap<String, Value>) -> Option<(&str, &str)> {
+    let relationship = components.get("Relationship")?;
+    let source_def_name = relationship.get("sourceID").and_then(Value::as_str)?;
+    let target_def_name = relationship.get("targetID").and_then(Value::as_str)?;
+    Some((source_def_name, target_def_name))
+}
+
+fn simulation_detail_minimum_tier(
+    entity: &RuntimeEntity,
+) -> std::result::Result<Option<u8>, String> {
+    let Some(detail) = entity.components.get("SimulationDetail") else {
+        return Ok(None);
+    };
+    simulation_detail_minimum_tier_from_value(detail)
+}
+
+fn simulation_detail_minimum_tier_from_value(
+    detail: &Value,
+) -> std::result::Result<Option<u8>, String> {
+    let Some(value) = detail.get("minimumTier") else {
+        return Ok(None);
+    };
+    let tier = value
+        .as_u64()
+        .ok_or_else(|| "SimulationDetail.minimumTier must be an integer from 0 to 3".to_owned())?;
+    if tier > 3 {
+        return Err("SimulationDetail.minimumTier must be between 0 and 3".to_owned());
+    }
+    Ok(Some(tier as u8))
+}
+
+fn simulation_detail_force_planned(entity: &RuntimeEntity) -> std::result::Result<bool, String> {
+    let Some(detail) = entity.components.get("SimulationDetail") else {
+        return Ok(false);
+    };
+    simulation_detail_force_planned_from_value(detail)
+}
+
+fn simulation_detail_force_planned_from_value(detail: &Value) -> std::result::Result<bool, String> {
+    let Some(value) = detail.get("forcePlanned") else {
+        return Ok(false);
+    };
+    value
+        .as_bool()
+        .ok_or_else(|| "SimulationDetail.forcePlanned must be a boolean".to_owned())
+}
+
+fn student_profile_club_id(components: &IndexMap<String, Value>) -> Option<&str> {
+    components
+        .get("StudentProfile")
+        .and_then(|profile| profile.get("clubID"))
+        .or_else(|| {
+            components
+                .get("StudentProfile")
+                .and_then(|profile| profile.get("clubId"))
+        })
+        .and_then(Value::as_str)
+}
+
 fn travel_scope_level_from_components(
     components: &IndexMap<String, Value>,
 ) -> std::result::Result<Option<u64>, String> {
@@ -6008,6 +15076,625 @@ fn travel_scope_level_from_components(
         .and_then(Value::as_u64)
         .ok_or_else(|| "TravelScope.level must be a non-negative integer".to_owned())?;
     Ok(Some(level))
+}
+
+fn simulation_detail_rules_from_configs(
+    configs: &IndexMap<String, ConfigDefinition>,
+) -> std::result::Result<SimulationDetailRules, String> {
+    let Some(config) = configs.get("core.simulation_detail_rules") else {
+        return Ok(default_simulation_detail_rules());
+    };
+    let default = default_simulation_detail_rules();
+    let small_world_full_planning_npc_limit = config_usize_field(
+        config,
+        "smallWorldFullPlanningNpcLimit",
+        default.small_world_full_planning_npc_limit,
+    )?;
+    let active_npc_limit = config_usize_field(config, "activeNpcLimit", default.active_npc_limit)?;
+    let focus_npc_limit = config_usize_field(config, "focusNpcLimit", default.focus_npc_limit)?;
+    if small_world_full_planning_npc_limit == 0 {
+        return Err(
+            "core.simulation_detail_rules.smallWorldFullPlanningNpcLimit must be greater than 0"
+                .to_owned(),
+        );
+    }
+    if active_npc_limit == 0 {
+        return Err(
+            "core.simulation_detail_rules.activeNpcLimit must be greater than 0".to_owned(),
+        );
+    }
+    if focus_npc_limit == 0 {
+        return Err("core.simulation_detail_rules.focusNpcLimit must be greater than 0".to_owned());
+    }
+    if focus_npc_limit > active_npc_limit {
+        return Err(
+            "core.simulation_detail_rules.focusNpcLimit cannot exceed activeNpcLimit".to_owned(),
+        );
+    }
+
+    let scores = simulation_detail_scores_from_config(config, default.scores)?;
+    let relationship_fields = config
+        .data
+        .get("relationshipFields")
+        .map(|value| string_array(value, "core.simulation_detail_rules.relationshipFields"))
+        .transpose()?
+        .unwrap_or(default.relationship_fields);
+    if relationship_fields.is_empty() {
+        return Err(
+            "core.simulation_detail_rules.relationshipFields must contain at least one field"
+                .to_owned(),
+        );
+    }
+    let player_relationship_minimum = config_i64_field(
+        config,
+        "playerRelationshipMinimum",
+        default.player_relationship_minimum,
+    )?;
+    let high_relationship_minimum = config_i64_field(
+        config,
+        "highRelationshipMinimum",
+        default.high_relationship_minimum,
+    )?;
+    if player_relationship_minimum < 0 || high_relationship_minimum < 0 {
+        return Err(
+            "core.simulation_detail_rules relationship minimums must be non-negative".to_owned(),
+        );
+    }
+    let story_tags = config
+        .data
+        .get("storyTags")
+        .map(|value| string_array(value, "core.simulation_detail_rules.storyTags"))
+        .transpose()?
+        .unwrap_or(default.story_tags);
+
+    validate_simulation_detail_selectors(config)?;
+
+    Ok(SimulationDetailRules {
+        small_world_full_planning_npc_limit,
+        active_npc_limit,
+        focus_npc_limit,
+        scores,
+        relationship_fields,
+        player_relationship_minimum,
+        high_relationship_minimum,
+        story_tags,
+    })
+}
+
+fn default_simulation_detail_rules() -> SimulationDetailRules {
+    SimulationDetailRules {
+        small_world_full_planning_npc_limit: 100,
+        active_npc_limit: 64,
+        focus_npc_limit: 16,
+        scores: SimulationDetailScores {
+            forced: 1000,
+            player_pick_target: 900,
+            minimum_tier: 800,
+            same_location: 80,
+            player_relationship: 50,
+            high_relationship: 35,
+            story_tag: 90,
+            club_overlap: 25,
+            fallback: 1,
+        },
+        relationship_fields: vec![
+            "trust".to_owned(),
+            "familiarity".to_owned(),
+            "respect".to_owned(),
+            "affection".to_owned(),
+            "rivalry".to_owned(),
+            "gossip".to_owned(),
+        ],
+        player_relationship_minimum: 15,
+        high_relationship_minimum: 40,
+        story_tags: vec![
+            "story_focus".to_owned(),
+            "rumor_subject".to_owned(),
+            "rumor_source".to_owned(),
+        ],
+    }
+}
+
+fn simulation_detail_scores_from_config(
+    config: &ConfigDefinition,
+    default: SimulationDetailScores,
+) -> std::result::Result<SimulationDetailScores, String> {
+    let Some(scores) = config.data.get("scores") else {
+        return Ok(default);
+    };
+    let scores = scores
+        .as_object()
+        .ok_or_else(|| "core.simulation_detail_rules.scores must be an object".to_owned())?;
+
+    Ok(SimulationDetailScores {
+        forced: score_field(scores, "forced", default.forced)?,
+        player_pick_target: score_field(scores, "playerPickTarget", default.player_pick_target)?,
+        minimum_tier: score_field(scores, "minimumTier", default.minimum_tier)?,
+        same_location: score_field(scores, "sameLocation", default.same_location)?,
+        player_relationship: score_field(
+            scores,
+            "playerRelationship",
+            default.player_relationship,
+        )?,
+        high_relationship: score_field(scores, "highRelationship", default.high_relationship)?,
+        story_tag: score_field(scores, "storyTag", default.story_tag)?,
+        club_overlap: score_field(scores, "clubOverlap", default.club_overlap)?,
+        fallback: score_field(scores, "fallback", default.fallback)?,
+    })
+}
+
+fn score_field(
+    scores: &Map<String, Value>,
+    field: &str,
+    default: i64,
+) -> std::result::Result<i64, String> {
+    let Some(value) = scores.get(field) else {
+        return Ok(default);
+    };
+    let score = value.as_i64().ok_or_else(|| {
+        format!("core.simulation_detail_rules.scores.{field} must be a non-negative integer")
+    })?;
+    if score < 0 {
+        return Err(format!(
+            "core.simulation_detail_rules.scores.{field} must be non-negative"
+        ));
+    }
+    Ok(score)
+}
+
+fn config_usize_field(
+    config: &ConfigDefinition,
+    field: &str,
+    default: usize,
+) -> std::result::Result<usize, String> {
+    let Some(value) = config.data.get(field) else {
+        return Ok(default);
+    };
+    value
+        .as_u64()
+        .and_then(|value| usize::try_from(value).ok())
+        .ok_or_else(|| {
+            format!("core.simulation_detail_rules.{field} must be a non-negative integer")
+        })
+}
+
+fn config_i64_field(
+    config: &ConfigDefinition,
+    field: &str,
+    default: i64,
+) -> std::result::Result<i64, String> {
+    let Some(value) = config.data.get(field) else {
+        return Ok(default);
+    };
+    value
+        .as_i64()
+        .ok_or_else(|| format!("core.simulation_detail_rules.{field} must be an integer"))
+}
+
+fn validate_simulation_detail_selectors(
+    config: &ConfigDefinition,
+) -> std::result::Result<(), String> {
+    let Some(selectors) = config.data.get("selectors") else {
+        return Ok(());
+    };
+    let selectors = selectors
+        .as_array()
+        .ok_or_else(|| "core.simulation_detail_rules.selectors must be an array".to_owned())?;
+    for (index, selector) in selectors.iter().enumerate() {
+        let selector_type = selector
+            .get("type")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                format!("core.simulation_detail_rules.selectors.{index}.type must be a string")
+            })?;
+        if !matches!(
+            selector_type,
+            "sameLocation"
+                | "playerRelationship"
+                | "highRelationship"
+                | "storyTag"
+                | "clubOverlap"
+                | "fallback"
+                | "playerPickTarget"
+                | "minimumTier"
+        ) {
+            return Err(format!(
+                "core.simulation_detail_rules.selectors.{index}.type `{selector_type}` is not supported"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn string_array(value: &Value, path: &str) -> std::result::Result<Vec<String>, String> {
+    value
+        .as_array()
+        .ok_or_else(|| format!("{path} must be an array"))?
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            value
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| format!("{path}.{index} must be a string"))
+        })
+        .collect()
+}
+
+fn validate_calendar_config(configs: &IndexMap<String, ConfigDefinition>) -> Result<()> {
+    if configs.contains_key("core.calendar") {
+        calendar_config_from_configs(configs)
+            .map(|_| ())
+            .map_err(|message| LoadError::InvalidCalendarConfig { message })?;
+    }
+
+    Ok(())
+}
+
+fn calendar_config_from_configs(
+    configs: &IndexMap<String, ConfigDefinition>,
+) -> std::result::Result<CalendarConfig, String> {
+    let Some(config) = configs.get("core.calendar") else {
+        return Ok(default_calendar_config());
+    };
+    let default = default_calendar_config();
+    let start_date = config
+        .data
+        .get("startDate")
+        .map(|value| {
+            value
+                .as_object()
+                .ok_or_else(|| "core.calendar.startDate must be an object".to_owned())
+        })
+        .transpose()?;
+    let start_year = calendar_i32_field(start_date, "year", default.start_year)?;
+    let start_month = calendar_u32_field(start_date, "month", default.start_month)?;
+    let start_day = calendar_u32_field(start_date, "day", default.start_day)?;
+    validate_civil_date(
+        start_year,
+        start_month,
+        start_day,
+        "core.calendar.startDate",
+    )?;
+
+    let days_per_turn = calendar_config_u64_field(config, "daysPerTurn", default.days_per_turn)?;
+    if days_per_turn == 0 {
+        return Err("core.calendar.daysPerTurn must be greater than 0".to_owned());
+    }
+    let start_week_number =
+        calendar_config_u64_field(config, "startWeekNumber", default.start_week_number)?;
+    if start_week_number == 0 {
+        return Err("core.calendar.startWeekNumber must be greater than 0".to_owned());
+    }
+
+    Ok(CalendarConfig {
+        start_year,
+        start_month,
+        start_day,
+        days_per_turn,
+        start_week_number,
+        term_label: calendar_config_string_field(config, "termLabel", &default.term_label)?,
+        season_label: calendar_config_string_field(config, "seasonLabel", &default.season_label)?,
+        school_year_label: calendar_config_string_field(
+            config,
+            "schoolYearLabel",
+            &default.school_year_label,
+        )?,
+    })
+}
+
+fn default_calendar_config() -> CalendarConfig {
+    CalendarConfig {
+        start_year: 2026,
+        start_month: 4,
+        start_day: 6,
+        days_per_turn: 7,
+        start_week_number: 1,
+        term_label: "Spring Term".to_owned(),
+        season_label: "Spring".to_owned(),
+        school_year_label: "Northbridge Year 1".to_owned(),
+    }
+}
+
+fn calendar_i32_field(
+    object: Option<&Map<String, Value>>,
+    field: &str,
+    default: i32,
+) -> std::result::Result<i32, String> {
+    let Some(value) = object.and_then(|object| object.get(field)) else {
+        return Ok(default);
+    };
+    value
+        .as_i64()
+        .and_then(|value| i32::try_from(value).ok())
+        .ok_or_else(|| format!("core.calendar.startDate.{field} must be an integer"))
+}
+
+fn calendar_u32_field(
+    object: Option<&Map<String, Value>>,
+    field: &str,
+    default: u32,
+) -> std::result::Result<u32, String> {
+    let Some(value) = object.and_then(|object| object.get(field)) else {
+        return Ok(default);
+    };
+    value
+        .as_u64()
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or_else(|| format!("core.calendar.startDate.{field} must be a non-negative integer"))
+}
+
+fn calendar_config_u64_field(
+    config: &ConfigDefinition,
+    field: &str,
+    default: u64,
+) -> std::result::Result<u64, String> {
+    let Some(value) = config.data.get(field) else {
+        return Ok(default);
+    };
+    value
+        .as_u64()
+        .ok_or_else(|| format!("core.calendar.{field} must be a non-negative integer"))
+}
+
+fn calendar_config_string_field(
+    config: &ConfigDefinition,
+    field: &str,
+    default: &str,
+) -> std::result::Result<String, String> {
+    let Some(value) = config.data.get(field) else {
+        return Ok(default.to_owned());
+    };
+    let text = value
+        .as_str()
+        .ok_or_else(|| format!("core.calendar.{field} must be a string"))?
+        .trim();
+    if text.is_empty() {
+        return Err(format!("core.calendar.{field} cannot be empty"));
+    }
+    Ok(text.to_owned())
+}
+
+fn validate_civil_date(
+    year: i32,
+    month: u32,
+    day: u32,
+    path: &str,
+) -> std::result::Result<(), String> {
+    if !(1..=12).contains(&month) {
+        return Err(format!("{path}.month must be between 1 and 12"));
+    }
+    let max_day = days_in_month(year, month);
+    if day == 0 || day > max_day {
+        return Err(format!("{path}.day must be between 1 and {max_day}"));
+    }
+    Ok(())
+}
+
+fn calendar_clock_view(clock: SaveClock, config: &CalendarConfig) -> CalendarClockView {
+    let start_serial = days_from_civil(config.start_year, config.start_month, config.start_day);
+    let elapsed_days = u64_to_i64_saturating(clock.week.saturating_mul(config.days_per_turn));
+    let range_start_serial = start_serial.saturating_add(elapsed_days);
+    let range_end_serial = range_start_serial.saturating_add(u64_to_i64_saturating(
+        config.days_per_turn.saturating_sub(1),
+    ));
+    let range_start = game_date_view(range_start_serial);
+    let range_end = game_date_view(range_end_serial);
+    let week_number = config.start_week_number.saturating_add(clock.week);
+    let date_range_label = date_range_label(&range_start, &range_end);
+
+    CalendarClockView {
+        tick: clock.tick,
+        week: clock.week,
+        week_number,
+        week_label: format!("Week {week_number}"),
+        date: range_start.clone(),
+        range_start: range_start.clone(),
+        range_end,
+        date_label: range_start.long_label.clone(),
+        date_range_label,
+        term_label: config.term_label.clone(),
+        season_label: config.season_label.clone(),
+        school_year_label: config.school_year_label.clone(),
+        days_per_turn: config.days_per_turn,
+    }
+}
+
+fn game_date_view(serial_day: i64) -> GameDateView {
+    let (year, month, day) = civil_from_days(serial_day);
+    let weekday = weekday_name(serial_day);
+    let short_weekday = short_weekday_name(serial_day);
+    let month_name = month_name(month);
+    let short_month = short_month_name(month);
+    GameDateView {
+        year,
+        month,
+        day,
+        weekday: weekday.to_owned(),
+        month_name: month_name.to_owned(),
+        short_month: short_month.to_owned(),
+        label: format!("{short_weekday}, {short_month} {day}"),
+        long_label: format!("{weekday}, {short_month} {day}, {year}"),
+    }
+}
+
+fn date_range_label(start: &GameDateView, end: &GameDateView) -> String {
+    if start.year == end.year && start.month == end.month {
+        format!("{} {} - {}", start.short_month, start.day, end.day)
+    } else if start.year == end.year {
+        format!(
+            "{} {} - {} {}",
+            start.short_month, start.day, end.short_month, end.day
+        )
+    } else {
+        format!(
+            "{} {}, {} - {} {}, {}",
+            start.short_month, start.day, start.year, end.short_month, end.day, end.year
+        )
+    }
+}
+
+fn u64_to_i64_saturating(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap_year(year) => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+fn is_leap_year(year: i32) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
+    let year = i64::from(year) - if month <= 2 { 1 } else { 0 };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let month_prime = i64::from(month) + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * month_prime + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+fn civil_from_days(serial_day: i64) -> (i32, u32, u32) {
+    let serial_day = serial_day + 719_468;
+    let era = if serial_day >= 0 {
+        serial_day
+    } else {
+        serial_day - 146_096
+    } / 146_097;
+    let day_of_era = serial_day - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    let year = year + if month <= 2 { 1 } else { 0 };
+    (year as i32, month as u32, day as u32)
+}
+
+fn weekday_name(serial_day: i64) -> &'static str {
+    match (serial_day + 4).rem_euclid(7) {
+        0 => "Sunday",
+        1 => "Monday",
+        2 => "Tuesday",
+        3 => "Wednesday",
+        4 => "Thursday",
+        5 => "Friday",
+        _ => "Saturday",
+    }
+}
+
+fn short_weekday_name(serial_day: i64) -> &'static str {
+    match (serial_day + 4).rem_euclid(7) {
+        0 => "Sun",
+        1 => "Mon",
+        2 => "Tue",
+        3 => "Wed",
+        4 => "Thu",
+        5 => "Fri",
+        _ => "Sat",
+    }
+}
+
+fn month_name(month: u32) -> &'static str {
+    match month {
+        1 => "January",
+        2 => "February",
+        3 => "March",
+        4 => "April",
+        5 => "May",
+        6 => "June",
+        7 => "July",
+        8 => "August",
+        9 => "September",
+        10 => "October",
+        11 => "November",
+        _ => "December",
+    }
+}
+
+fn short_month_name(month: u32) -> &'static str {
+    match month {
+        1 => "Jan",
+        2 => "Feb",
+        3 => "Mar",
+        4 => "Apr",
+        5 => "May",
+        6 => "Jun",
+        7 => "Jul",
+        8 => "Aug",
+        9 => "Sep",
+        10 => "Oct",
+        11 => "Nov",
+        _ => "Dec",
+    }
+}
+
+fn validate_ui_token_config(configs: &IndexMap<String, ConfigDefinition>) -> Result<()> {
+    if configs.contains_key("core.ui_tokens") {
+        ui_token_definitions_from_configs(configs)
+            .map(|_| ())
+            .map_err(|message| LoadError::InvalidUiTokenConfig { message })?;
+    }
+
+    Ok(())
+}
+
+fn ui_token_definitions_from_configs(
+    configs: &IndexMap<String, ConfigDefinition>,
+) -> std::result::Result<IndexMap<String, UiTokenDefinition>, String> {
+    let Some(config) = configs.get("core.ui_tokens") else {
+        return Ok(IndexMap::new());
+    };
+    let Some(tokens) = config.data.get("tokens") else {
+        return Ok(IndexMap::new());
+    };
+    let definitions: IndexMap<String, UiTokenDefinition> = serde_json::from_value(tokens.clone())
+        .map_err(|error| {
+        format!("core.ui_tokens.tokens must be an object of token records: {error}")
+    })?;
+    for (id, token) in &definitions {
+        if id.trim().is_empty() {
+            return Err("core.ui_tokens.tokens cannot contain an empty token id".to_owned());
+        }
+        for (field, value) in [
+            ("label", token.label.as_deref()),
+            ("tone", token.tone.as_deref()),
+            ("icon", token.icon.as_deref()),
+        ] {
+            if value.is_some_and(|text| text.trim().is_empty()) {
+                return Err(format!(
+                    "core.ui_tokens.tokens.{id}.{field} cannot be empty"
+                ));
+            }
+        }
+        if let Some(color) = token.color.as_deref() {
+            validate_ui_token_color(id, color)?;
+        }
+    }
+    Ok(definitions)
+}
+
+fn validate_ui_token_color(id: &str, color: &str) -> std::result::Result<(), String> {
+    let color = color.trim();
+    let hex = color.strip_prefix('#').ok_or_else(|| {
+        format!("core.ui_tokens.tokens.{id}.color must be a hex color like #2f9e6d")
+    })?;
+    if !matches!(hex.len(), 3 | 6) || !hex.chars().all(|character| character.is_ascii_hexdigit()) {
+        return Err(format!(
+            "core.ui_tokens.tokens.{id}.color must be a 3 or 6 digit hex color"
+        ));
+    }
+    Ok(())
 }
 
 fn travel_rules_from_configs(
@@ -6510,6 +16197,15 @@ fn relationship_def_name(source_def_name: &str, target_def_name: &str) -> String
     )
 }
 
+fn relationship_pair_key(source_def_name: &str, target_def_name: &str) -> String {
+    format!(
+        "{}:{}{}",
+        source_def_name.len(),
+        source_def_name,
+        target_def_name
+    )
+}
+
 fn sanitize_def_fragment(value: &str) -> String {
     value
         .chars()
@@ -6523,6 +16219,434 @@ fn sanitize_def_fragment(value: &str) -> String {
         .collect()
 }
 
+fn planned_action_counts(picks: &[PlanPickInput]) -> HashMap<String, usize> {
+    let mut counts = HashMap::new();
+    for pick in picks {
+        let key = format!("{}:{}", pick.action_id, pick.target_def_name);
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    counts
+}
+
+fn push_unique_string(values: &mut Vec<String>, value: String) {
+    if !values.iter().any(|existing| existing == &value) {
+        values.push(value);
+    }
+}
+
+fn push_unique_ui_link(values: &mut Vec<UiEntityLinkView>, value: UiEntityLinkView) {
+    if !values
+        .iter()
+        .any(|existing| existing.def_name == value.def_name)
+    {
+        values.push(value);
+    }
+}
+
+fn push_unique_ui_action_card(values: &mut Vec<UiActionCardView>, value: UiActionCardView) {
+    if !values.iter().any(|existing| {
+        existing.action_id == value.action_id && existing.target.def_name == value.target.def_name
+    }) {
+        values.push(value);
+    }
+}
+
+fn sort_ui_action_cards(values: &mut [UiActionCardView]) {
+    values.sort_by(|left, right| {
+        right
+            .is_available
+            .cmp(&left.is_available)
+            .then_with(|| {
+                right
+                    .presentation
+                    .sort_priority
+                    .unwrap_or_default()
+                    .cmp(&left.presentation.sort_priority.unwrap_or_default())
+            })
+            .then_with(|| left.title.cmp(&right.title))
+            .then_with(|| left.target.display_name.cmp(&right.target.display_name))
+    });
+}
+
+fn entity_action_group_id(page_kind: &str, action: &UiActionCardView) -> String {
+    let words = [
+        action.action_id.as_str(),
+        action.title.as_str(),
+        action.category.as_deref().unwrap_or_default(),
+        action
+            .presentation
+            .category_label
+            .as_deref()
+            .unwrap_or_default(),
+        action.presentation.tone.as_deref().unwrap_or_default(),
+    ]
+    .join(" ")
+    .to_ascii_lowercase();
+
+    if page_kind == "rumor" || words.contains("rumor") || words.contains("argument") {
+        "investigate".to_owned()
+    } else if words.contains("study") || words.contains("academic") || words.contains("mind") {
+        "study".to_owned()
+    } else if words.contains("social")
+        || words.contains("relationship")
+        || words.contains("hang")
+        || words.contains("help")
+        || words.contains("teacher")
+        || words.contains("club")
+    {
+        "relationship".to_owned()
+    } else if page_kind == "place" {
+        "local".to_owned()
+    } else {
+        "spend_time".to_owned()
+    }
+}
+
+fn entity_action_group_meta(id: &str) -> (&'static str, &'static str, &'static str) {
+    match id {
+        "investigate" => (
+            "Investigate",
+            "Moves that uncover, test, or shape what people think they know.",
+            "rumor",
+        ),
+        "study" => (
+            "Study",
+            "Moves that push subjects, skills, and school pressure forward.",
+            "mind",
+        ),
+        "relationship" => (
+            "Relationship",
+            "Moves that spend time with people and shift social standing.",
+            "social",
+        ),
+        "local" => (
+            "Local Actions",
+            "Moves that make sense because of where you are looking.",
+            "place",
+        ),
+        _ => (
+            "Spend Time",
+            "General moves that spend moments with this part of the world.",
+            "life",
+        ),
+    }
+}
+
+fn ui_tag_is_signal(tag: &str) -> bool {
+    !matches!(
+        tag,
+        "player"
+            | "student"
+            | "staff"
+            | "location"
+            | "subject"
+            | "rumor"
+            | "club"
+            | "public_place"
+            | "generated"
+    )
+}
+
+fn action_entry_is_target_mismatch(entry: &ActionMenuEntry) -> bool {
+    entry
+        .locked_reasons
+        .iter()
+        .any(|reason| reason.code == "target_query")
+}
+
+fn ui_cost_text(cost: &Value) -> String {
+    if let Some(weekly_actions) = cost.get("weeklyActions").and_then(Value::as_i64) {
+        format!(
+            "{} moment{}",
+            weekly_actions,
+            if weekly_actions == 1 { "" } else { "s" }
+        )
+    } else {
+        "cost varies".to_owned()
+    }
+}
+
+struct ActionSignalSpec {
+    id: &'static str,
+    label: &'static str,
+    value: i64,
+    kind: &'static str,
+    tone: &'static str,
+    fallback_color: &'static str,
+    fallback_icon: &'static str,
+}
+
+fn action_component_signal_spec(
+    component: &str,
+    field: &str,
+    value: i64,
+) -> Option<ActionSignalSpec> {
+    let (id, label, tone, color, icon) = match (component, field) {
+        ("StudentState", "energy") => ("stat.energy", "Energy", "body", "#1f8a70", "EN"),
+        ("StudentState", "stress") => ("stat.stress", "Stress", "pressure", "#a44168", "ST"),
+        ("Academics", "math") => ("stat.math", "Math", "mind", "#346fc4", "MA"),
+        ("Academics", "science") => ("stat.science", "Science", "mind", "#2f7fa7", "SC"),
+        ("Academics", "literature") => ("stat.literature", "Literature", "story", "#9b6a22", "LT"),
+        ("Academics", "history") => ("stat.history", "History", "story", "#7f5fa3", "HS"),
+        ("Academics", "physicalEducation") => (
+            "stat.physical_education",
+            "Physical Education",
+            "body",
+            "#7c8f2d",
+            "PE",
+        ),
+        ("Rumor", "heat") => ("stat.heat", "Heat", "rumor", "#b24b5d", "HT"),
+        ("Rumor", "credibility") => ("stat.credibility", "Credibility", "truth", "#66712f", "CR"),
+        ("Reputation", "school") => (
+            "stat.school_reputation",
+            "School Reputation",
+            "standing",
+            "#9b6a22",
+            "SR",
+        ),
+        ("SocialProfile", "confidence") => {
+            ("stat.confidence", "Confidence", "social", "#6f58a8", "CF")
+        }
+        ("SocialProfile", "popularity") => {
+            ("stat.popularity", "Popularity", "social", "#2f7fa7", "PO")
+        }
+        ("SocialProfile", "kindness") => ("stat.kindness", "Kindness", "bond", "#1f8a70", "KI"),
+        _ => return None,
+    };
+    Some(ActionSignalSpec {
+        id,
+        label,
+        value,
+        kind: action_component_signal_kind(component, field, value),
+        tone,
+        fallback_color: color,
+        fallback_icon: icon,
+    })
+}
+
+fn action_relationship_signal_spec(field: &str, value: i64) -> Option<ActionSignalSpec> {
+    let (id, label, tone, color, icon) = match field {
+        "trust" => ("relationship.trust", "Trust", "bond", "#1f8a70", "TR"),
+        "familiarity" => (
+            "relationship.familiarity",
+            "Familiarity",
+            "social",
+            "#2f7fa7",
+            "FA",
+        ),
+        "respect" => (
+            "relationship.respect",
+            "Respect",
+            "standing",
+            "#9b6a22",
+            "RP",
+        ),
+        "gossip" => ("relationship.gossip", "Gossip", "rumor", "#8f4f8b", "GO"),
+        _ => return None,
+    };
+    Some(ActionSignalSpec {
+        id,
+        label,
+        value,
+        kind: action_relationship_signal_kind(field, value),
+        tone,
+        fallback_color: color,
+        fallback_icon: icon,
+    })
+}
+
+fn action_component_signal_kind(component: &str, field: &str, value: i64) -> &'static str {
+    match (component, field) {
+        ("StudentState", "energy") if value < 0 => "cost",
+        ("StudentState", "stress") if value > 0 => "risk",
+        ("Rumor", "heat") if value > 0 => "risk",
+        ("Reputation", _) | ("SocialProfile", _) if value < 0 => "risk",
+        _ => action_signal_kind(value),
+    }
+}
+
+fn action_relationship_signal_kind(field: &str, value: i64) -> &'static str {
+    match field {
+        "gossip" if value > 0 => "risk",
+        "trust" | "respect" | "familiarity" if value < 0 => "risk",
+        _ => action_signal_kind(value),
+    }
+}
+
+fn action_signal_kind(value: i64) -> &'static str {
+    if value < 0 { "relief" } else { "gain" }
+}
+
+fn action_signal_display_value(value: i64, kind: &str) -> String {
+    if kind == "cost" {
+        let moments = value.abs();
+        return format!("{} moment{}", moments, if moments == 1 { "" } else { "s" });
+    }
+    if value > 0 {
+        format!("+{value}")
+    } else {
+        value.to_string()
+    }
+}
+
+fn friendly_api_message(message: &str) -> String {
+    message
+        .replace(
+            "Target does not match action target query",
+            "This choice does not fit that target.",
+        )
+        .replace("target query", "target")
+        .replace("weekly action", "moment")
+}
+
+fn ui_label(value: &str) -> String {
+    value
+        .replace(['_', '-'], " ")
+        .split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn normalized_directory_filter(filter: &str, screen_kind: DirectoryScreenKind) -> String {
+    let normalized = filter.trim().to_ascii_lowercase().replace('_', "-");
+    let is_allowed = match screen_kind {
+        DirectoryScreenKind::People => {
+            matches!(
+                normalized.as_str(),
+                "spotlight" | "students" | "staff" | "groups" | "all"
+            )
+        }
+        DirectoryScreenKind::Map => {
+            matches!(
+                normalized.as_str(),
+                "spotlight" | "school" | "hangouts" | "all"
+            )
+        }
+    };
+    if is_allowed {
+        normalized
+    } else {
+        "spotlight".to_owned()
+    }
+}
+
+fn directory_search_matches(entry: &EntityDirectoryEntryView, query: &str) -> bool {
+    query.is_empty() || directory_entry_words(entry).contains(query)
+}
+
+fn directory_entry_words(entry: &EntityDirectoryEntryView) -> String {
+    let mut words = vec![
+        entry.entity.def_name.to_ascii_lowercase(),
+        entry.entity.display_name.to_ascii_lowercase(),
+        entry.entity.kind.to_ascii_lowercase(),
+    ];
+    words.extend(entry.entity.tags.iter().map(|tag| tag.to_ascii_lowercase()));
+    words.extend(entry.tags.iter().map(|tag| tag.to_ascii_lowercase()));
+    if let Some(parent) = &entry.parent_location {
+        words.push(parent.def_name.to_ascii_lowercase());
+        words.push(parent.display_name.to_ascii_lowercase());
+        words.push(parent.kind.to_ascii_lowercase());
+        words.extend(parent.tags.iter().map(|tag| tag.to_ascii_lowercase()));
+    }
+    words.join(" ")
+}
+
+fn directory_query_rank(entry: &EntityDirectoryEntryView, query: &str) -> i64 {
+    if query.is_empty() {
+        return 0;
+    }
+    let display_name = entry.entity.display_name.to_ascii_lowercase();
+    let def_name = entry.entity.def_name.to_ascii_lowercase();
+    if display_name == query {
+        -500
+    } else if display_name.starts_with(query) {
+        -360
+    } else if display_name
+        .split_whitespace()
+        .any(|word| word.starts_with(query))
+    {
+        -240
+    } else if def_name.contains(query) {
+        -120
+    } else {
+        0
+    }
+}
+
+fn words_contains_any(source: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| source.contains(needle))
+}
+
+fn is_generated_def_name(def_name: &str) -> bool {
+    let normalized = def_name.to_ascii_lowercase();
+    normalized.contains("generated")
+        || normalized.contains("_gen_")
+        || normalized.contains("_gen")
+        || normalized.contains("populationgroup")
+}
+
+fn inspection_component<'a>(
+    inspection: &'a EntityInspectionView,
+    component_name: &str,
+) -> Option<&'a Value> {
+    inspection
+        .components
+        .iter()
+        .find(|component| component.component_name == component_name)
+        .map(|component| &component.data)
+}
+
+fn inspection_value<'a>(
+    inspection: &'a EntityInspectionView,
+    component_name: &str,
+    field: &str,
+) -> Option<&'a Value> {
+    inspection_component(inspection, component_name)?.get(field)
+}
+
+fn inspection_i64(
+    inspection: &EntityInspectionView,
+    component_name: &str,
+    field: &str,
+) -> Option<i64> {
+    inspection_value(inspection, component_name, field).and_then(Value::as_i64)
+}
+
+fn inspection_string(
+    inspection: &EntityInspectionView,
+    component_name: &str,
+    field: &str,
+) -> Option<String> {
+    inspection_value(inspection, component_name, field)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+fn inspection_string_list(
+    inspection: &EntityInspectionView,
+    component_name: &str,
+    field: &str,
+) -> Option<Vec<String>> {
+    let value = inspection_value(inspection, component_name, field)?;
+    if let Some(text) = value.as_str() {
+        return Some(vec![text.to_owned()]);
+    }
+    value.as_array().map(|items| {
+        items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    })
+}
+
 fn tag_values(components: &IndexMap<String, Value>) -> Vec<&str> {
     components
         .get("Tags")
@@ -6530,6 +16654,57 @@ fn tag_values(components: &IndexMap<String, Value>) -> Vec<&str> {
         .and_then(Value::as_array)
         .map(|tags| tags.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default()
+}
+
+fn rumor_subject_id(entity: &RuntimeEntity) -> Option<&str> {
+    entity
+        .components
+        .get("Rumor")
+        .and_then(|rumor| rumor.get("subjectID"))
+        .and_then(Value::as_str)
+}
+
+fn rumor_location_id(entity: &RuntimeEntity) -> Option<&str> {
+    entity
+        .components
+        .get("Rumor")
+        .and_then(|rumor| rumor.get("locationID"))
+        .and_then(Value::as_str)
+}
+
+fn max_relationship_field_value(relationship: &Value, fields: &[String]) -> Option<i64> {
+    fields
+        .iter()
+        .filter_map(|field| relationship.get(field).and_then(Value::as_i64))
+        .map(i64::abs)
+        .max()
+}
+
+fn push_simulation_detail_reason(
+    reasons: &mut Vec<SimulationDetailReason>,
+    code: impl Into<String>,
+    message: impl Into<String>,
+    score: i64,
+) {
+    if score == 0 {
+        return;
+    }
+    reasons.push(SimulationDetailReason {
+        code: code.into(),
+        message: message.into(),
+        score,
+    });
+}
+
+fn render_aggregate_message(
+    template: &str,
+    game: &LoadedGame,
+    record: &AggregateUpdateRecord,
+) -> String {
+    template
+        .replace("{target.name}", game.entity_label(&record.target))
+        .replace("{target.defName}", &record.target)
+        .replace("{ruleID}", &record.rule_id)
 }
 
 fn append_unique_tags(target: &mut Vec<String>, tags: &[String]) {
@@ -6687,25 +16862,33 @@ mod tests {
         let data_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../game/Core");
         let loaded = load_core(data_root)?;
 
-        assert_eq!(loaded.configs.len(), 2);
-        assert_eq!(loaded.components.len(), 17);
-        assert_eq!(loaded.effect_definitions.len(), 4);
-        assert_eq!(loaded.event_definitions.len(), 13);
+        assert_eq!(loaded.configs.len(), 5);
+        assert_eq!(loaded.components.len(), 19);
+        assert_eq!(loaded.effect_definitions.len(), 5);
+        assert_eq!(loaded.event_definitions.len(), 17);
         assert_eq!(loaded.requirement_definitions.len(), 6);
         assert_eq!(loaded.templates.len(), 19);
         assert_eq!(loaded.reaction_definitions.len(), 2);
-        assert_eq!(loaded.knowledge_definitions.len(), 3);
+        assert_eq!(loaded.knowledge_definitions.len(), 4);
+        assert_eq!(loaded.rumor_propagation_rules.len(), 4);
+        assert_eq!(loaded.aggregate_update_rules.len(), 5);
         assert_eq!(loaded.actions.len(), 19);
+        assert_eq!(loaded.goal_definitions.len(), 4);
 
         assert!(loaded.configs.contains_key("core.weekly_action_economy"));
         assert!(loaded.configs.contains_key("core.travel_rules"));
+        assert!(loaded.configs.contains_key("core.simulation_detail_rules"));
+        assert!(loaded.configs.contains_key("core.calendar"));
+        assert!(loaded.configs.contains_key("core.ui_tokens"));
         assert!(loaded.components.contains_key("Club"));
         assert!(loaded.components.contains_key("Connections"));
         assert!(loaded.components.contains_key("Description"));
         assert!(loaded.components.contains_key("ExamPressure"));
         assert!(loaded.components.contains_key("Knowledge"));
+        assert!(loaded.components.contains_key("PopulationGroup"));
         assert!(loaded.components.contains_key("Rumor"));
         assert!(loaded.components.contains_key("SocialProfile"));
+        assert!(loaded.components.contains_key("SimulationDetail"));
         assert!(loaded.components.contains_key("StaffProfile"));
         assert!(loaded.components.contains_key("StudentProfile"));
         assert!(loaded.components.contains_key("TravelNode"));
@@ -6726,6 +16909,7 @@ mod tests {
                 .contains_key("createOutputRequest")
         );
         assert!(loaded.effect_definitions.contains_key("emitEvent"));
+        assert!(loaded.effect_definitions.contains_key("emitAggregateEvent"));
         assert!(loaded.event_definitions.contains_key("core.event.studied"));
         assert!(
             loaded
@@ -6742,6 +16926,21 @@ mod tests {
             loaded
                 .event_definitions
                 .contains_key("core.event.rumor_confronted")
+        );
+        assert!(
+            loaded
+                .event_definitions
+                .contains_key("core.event.aggregate_background_shift")
+        );
+        assert!(
+            loaded
+                .event_definitions
+                .contains_key("core.event.goal_deadline_missed")
+        );
+        assert!(
+            loaded
+                .event_definitions
+                .contains_key("core.event.goal_consequence_applied")
         );
         assert!(
             loaded
@@ -6789,9 +16988,24 @@ mod tests {
                 .knowledge_definitions
                 .contains_key("core.knowledge.kenji_courtyard_argument")
         );
+        assert!(
+            loaded
+                .knowledge_definitions
+                .contains_key("core.knowledge.club_rhythm")
+        );
+        assert!(
+            loaded
+                .aggregate_update_rules
+                .contains_key("core.aggregate.population_group_weekly_mood")
+        );
         assert!(loaded.actions.contains_key("core.social.hang_out"));
         assert!(loaded.actions.contains_key("core.rumor.look_for_rumors"));
         assert!(loaded.actions.contains_key("core.rumor.share_rumor"));
+        assert!(
+            loaded
+                .goal_definitions
+                .contains_key("core.goal.kenji_courtyard_argument")
+        );
         assert!(
             loaded
                 .actions
@@ -7013,7 +17227,7 @@ mod tests {
             !loaded.actor_knows_topic("Actor_Player", "core.knowledge.kenji_courtyard_argument")?
         );
         let topics = loaded.known_topics_for_actor("Actor_Player")?;
-        assert_eq!(topics.len(), 3);
+        assert_eq!(topics.len(), 4);
         assert!(topics.iter().all(|topic| !topic.is_known));
 
         let resolution = loaded
@@ -7235,6 +17449,10 @@ mod tests {
         assert_eq!(summary.templates.len(), loaded.templates.len());
         assert_eq!(summary.reactions.len(), loaded.reaction_definitions.len());
         assert_eq!(summary.knowledge.len(), loaded.knowledge_definitions.len());
+        assert_eq!(
+            summary.aggregate_updates.len(),
+            loaded.aggregate_update_rules.len()
+        );
         assert_eq!(summary.entity_count, loaded.world.entities.len());
         assert_eq!(summary.action_count, loaded.actions.len());
         assert!(
@@ -7254,6 +17472,12 @@ mod tests {
                 .knowledge
                 .iter()
                 .any(|knowledge| knowledge.id == "core.knowledge.kenji_courtyard_argument")
+        );
+        assert!(
+            summary
+                .aggregate_updates
+                .iter()
+                .any(|rule| { rule.id == "core.aggregate.population_group_weekly_mood" })
         );
         Ok(())
     }
@@ -7291,12 +17515,35 @@ mod tests {
         serde_json::to_value(loaded.api_knowledge(KnowledgeRequest {
             actor_def_name: "Actor_Player".to_owned(),
         })?)?;
+        serde_json::to_value(loaded.api_today_view(TodayViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+        })?)?;
+        serde_json::to_value(loaded.api_activity_board_view(ActivityBoardViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            picks: picks.clone(),
+        })?)?;
+        serde_json::to_value(loaded.api_entity_page_view(EntityPageViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            entity_def_name: "Actor_Aki".to_owned(),
+        })?)?;
+        serde_json::to_value(loaded.api_week_plan_view(WeekPlanViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            picks: picks.clone(),
+        }))?;
+        serde_json::to_value(loaded.api_story_feed_view(StoryFeedViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            cursor: None,
+            limit: Some(5),
+        })?)?;
         serde_json::to_value(loaded.api_plan_preview(PlanPreviewRequest {
             actor_def_name: "Actor_Player".to_owned(),
             picks: picks.clone(),
         }))?;
         serde_json::to_value(loaded.api_npc_plans(NpcPlanRequest {
             actor_def_name: Some("Actor_Aki".to_owned()),
+            active_only: false,
+            actor_context: None,
+            picks: Vec::new(),
             show_candidates: true,
         })?)?;
         serde_json::to_value(loaded.api_resolve_plan(ResolvePlanRequest {
@@ -7321,12 +17568,1058 @@ mod tests {
         assert_eq!(summary.entity_count, loaded.world.entities.len());
         assert_eq!(summary.action_count, loaded.actions.len());
         assert_eq!(summary.knowledge.len(), loaded.knowledge_definitions.len());
+        assert_eq!(
+            summary.rumor_propagation.len(),
+            loaded.rumor_propagation_rules.len()
+        );
+        assert_eq!(
+            summary.aggregate_updates.len(),
+            loaded.aggregate_update_rules.len()
+        );
         assert_eq!(summary.effects.len(), loaded.effect_definitions.len());
+        assert_eq!(summary.calendar.week_label, "Week 1");
+        assert_eq!(summary.calendar.date_label, "Monday, Apr 6, 2026");
+        assert_eq!(summary.calendar.date_range_label, "Apr 6 - 12");
+        assert_eq!(summary.calendar.term_label, "Spring Term");
         assert!(
             summary
                 .playable_actors
                 .iter()
                 .any(|actor| actor.def_name == "Actor_Player")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn calendar_clock_derives_dates_from_week_counter() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        loaded.clock = SaveClock { tick: 2, week: 2 };
+        let calendar = loaded.api_game_summary().calendar;
+
+        assert_eq!(calendar.week_number, 3);
+        assert_eq!(calendar.week_label, "Week 3");
+        assert_eq!(calendar.date.label, "Mon, Apr 20");
+        assert_eq!(calendar.date_label, "Monday, Apr 20, 2026");
+        assert_eq!(calendar.date_range_label, "Apr 20 - 26");
+        assert_eq!(calendar.range_end.label, "Sun, Apr 26");
+        assert_eq!(calendar.days_per_turn, 7);
+
+        Ok(())
+    }
+
+    #[test]
+    fn player_read_models_expose_compact_game_facing_payloads() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        let today = loaded.api_today_view(TodayViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+        })?;
+        assert_eq!(today.actor.def_name, "Actor_Player");
+        assert_eq!(today.calendar.week_label, "Week 1");
+        assert!(!today.scene.body.is_empty());
+        assert!(!today.resources.is_empty());
+        assert!(!today.goals.is_empty());
+        assert!(!serde_json::to_string(&today.goals)?.contains("Rumor_Kenji_Courtyard_Argument"));
+        assert!(!today.choices.is_empty());
+        assert!(
+            today
+                .choices
+                .iter()
+                .any(|choice| choice.presentation.tone.is_some())
+        );
+        assert!(today.choices.iter().all(|choice| {
+            choice
+                .signals
+                .iter()
+                .any(|signal| signal.id == "resource.time")
+        }));
+        assert!(
+            today
+                .goals
+                .iter()
+                .any(|goal| goal.presentation.tone.is_some())
+        );
+        assert!(today.goals.iter().all(|goal| goal.deadline.is_some()));
+        assert!(today.goals.iter().all(|goal| goal.consequence.is_some()));
+        assert!(
+            today
+                .goals
+                .iter()
+                .flat_map(|goal| goal.actions.iter())
+                .any(|action| action.recommendation_reason.is_some())
+        );
+
+        let person = loaded.api_entity_page_view(EntityPageViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            entity_def_name: "Actor_Aki".to_owned(),
+        })?;
+        assert_eq!(person.page_kind, "person");
+        assert_eq!(
+            person.header.presentation.short_label.as_deref(),
+            Some("AK")
+        );
+        assert!(
+            person
+                .goals
+                .iter()
+                .any(|goal| goal.id == "core.goal.aki_library_study_group")
+        );
+        assert!(person.goals.iter().any(|goal| {
+            goal.deadline
+                .as_ref()
+                .is_some_and(|deadline| deadline.state == "open" || deadline.state == "dueSoon")
+        }));
+        assert!(person.person.is_some());
+        assert!(!person.primary_actions.is_empty());
+        assert!(
+            person
+                .primary_actions
+                .iter()
+                .any(|action| action.signals.iter().any(|signal| signal.kind == "gain"))
+        );
+        assert!(!person.action_groups.is_empty());
+        assert!(person.stats.iter().any(|signal| signal.id == "stat.energy"));
+        assert!(
+            person
+                .traits
+                .iter()
+                .any(|signal| !signal.token.color.is_empty())
+        );
+        assert!(
+            person
+                .relationship_signals
+                .iter()
+                .any(|signal| signal.id == "relationship.trust")
+        );
+        assert!(person.place.is_none());
+        assert!(person.rumor.is_none());
+
+        let place = loaded.api_entity_page_view(EntityPageViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            entity_def_name: "Zone_Library".to_owned(),
+        })?;
+        assert_eq!(place.page_kind, "place");
+        assert!(place.place.is_some());
+
+        for payload in [
+            serde_json::to_string(&today)?,
+            serde_json::to_string(&person)?,
+            serde_json::to_string(&place)?,
+        ] {
+            assert!(!payload.contains("\"components\""));
+            assert!(!payload.contains("\"records\""));
+            assert!(!payload.contains("Relationship.sourceID"));
+            assert!(!payload.contains("StudentState"));
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn player_directory_views_page_rank_and_search_known_sets() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        let first = loaded.api_people_directory_view(PlayerDirectoryViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            query: None,
+            filter: "spotlight".to_owned(),
+            cursor: None,
+            limit: Some(2),
+        })?;
+        assert_eq!(first.entries.len(), 2);
+        assert!(first.total_count > first.entries.len());
+        assert!(first.has_more);
+        assert!(first.next_cursor.is_some());
+        assert!(
+            first
+                .spotlight
+                .iter()
+                .any(|entry| entry.entity.def_name == "Actor_Player")
+        );
+
+        let second = loaded.api_people_directory_view(PlayerDirectoryViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            query: None,
+            filter: "spotlight".to_owned(),
+            cursor: first.next_cursor.clone(),
+            limit: Some(2),
+        })?;
+        let first_names = first
+            .entries
+            .iter()
+            .map(|entry| entry.entity.def_name.as_str())
+            .collect::<Vec<_>>();
+        assert!(
+            second
+                .entries
+                .iter()
+                .all(|entry| !first_names.contains(&entry.entity.def_name.as_str()))
+        );
+
+        let search = loaded.api_people_directory_view(PlayerDirectoryViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            query: Some("Kenji".to_owned()),
+            filter: "students".to_owned(),
+            cursor: None,
+            limit: Some(1),
+        })?;
+        assert!(search.total_count >= 1);
+        assert!(
+            search
+                .entries
+                .iter()
+                .any(|entry| entry.entity.def_name == "Actor_Kenji")
+        );
+
+        let map = loaded.api_map_directory_view(PlayerDirectoryViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            query: Some("Library".to_owned()),
+            filter: "school".to_owned(),
+            cursor: None,
+            limit: Some(12),
+        })?;
+        assert!(
+            map.entries
+                .iter()
+                .any(|entry| entry.entity.def_name == "Zone_Library")
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn generated_benchmark_directory_does_not_dump_the_whole_world() -> Result<()> {
+        let generated = generate_world(
+            bundled_data_root(),
+            &[],
+            "core.world_profile.northbridge_benchmark_1k",
+            "northbridge-directory-test",
+        )?;
+        let people = generated
+            .game
+            .api_people_directory_view(PlayerDirectoryViewRequest {
+                actor_def_name: "Actor_Player".to_owned(),
+                query: None,
+                filter: "students".to_owned(),
+                cursor: None,
+                limit: Some(12),
+            })?;
+
+        assert_eq!(people.entries.len(), 12);
+        assert!(people.total_count > people.entries.len());
+        assert!(people.has_more);
+
+        Ok(())
+    }
+
+    #[test]
+    fn goal_definitions_validate_references() -> Result<()> {
+        let valid = valid_test_root()?;
+        valid.write(
+            "Effects/modify_component_field.json",
+            r#"{
+                "effectType": "modifyComponentField",
+                "displayName": "Modify Component Field",
+                "executor": "engine"
+            }"#,
+        )?;
+        valid.write(
+            "Goals/valid.json",
+            r#"{
+                "goalID": "test.goal.rest",
+                "displayName": "Rest Up",
+                "kind": "self",
+                "summary": "Take care of yourself.",
+                "relatedEntities": ["Actor_Player"],
+                "suggestedActions": ["core.self.rest"],
+                "recommendedActions": [
+                    {
+                        "actionID": "core.self.rest",
+                        "targetDefName": "Actor_Player",
+                        "reason": "Rest before the deadline.",
+                        "priority": 10
+                    }
+                ],
+                "deadline": { "dueWeek": 1 },
+                "deadlineConsequence": {
+                    "summary": "You feel the week catch up with you.",
+                    "timing": { "mode": "immediate" },
+                    "primaryEntity": "Actor_Player",
+                    "effects": [
+                        {
+                            "type": "modifyComponentField",
+                            "entity": "target",
+                            "component": "Description",
+                            "field": "stress",
+                            "delta": 1
+                        }
+                    ]
+                }
+            }"#,
+        )?;
+        let loaded = load_core(&valid.path)?;
+        assert!(loaded.goal_definitions.contains_key("test.goal.rest"));
+        assert!(
+            !loaded
+                .goal_definitions
+                .get("test.goal.rest")
+                .expect("goal should load")
+                .suggested_actions
+                .is_empty()
+        );
+
+        let bad_entity = valid_test_root()?;
+        bad_entity.write(
+            "Goals/bad_entity.json",
+            r#"{
+                "goalID": "test.goal.bad_entity",
+                "displayName": "Bad Entity",
+                "kind": "test",
+                "summary": "This should fail.",
+                "relatedEntities": ["Actor_Missing"],
+                "suggestedActions": ["core.self.rest"]
+            }"#,
+        )?;
+        let error = load_core(&bad_entity.path).expect_err("unknown entity should fail");
+        assert!(error.to_string().contains("Actor_Missing"));
+
+        let bad_action = valid_test_root()?;
+        bad_action.write(
+            "Goals/bad_action.json",
+            r#"{
+                "goalID": "test.goal.bad_action",
+                "displayName": "Bad Action",
+                "kind": "test",
+                "summary": "This should fail.",
+                "relatedEntities": ["Actor_Player"],
+                "suggestedActions": ["core.missing.action"]
+            }"#,
+        )?;
+        let error = load_core(&bad_action.path).expect_err("unknown action should fail");
+        assert!(error.to_string().contains("core.missing.action"));
+
+        let bad_recommendation = valid_test_root()?;
+        bad_recommendation.write(
+            "Goals/bad_recommendation.json",
+            r#"{
+                "goalID": "test.goal.bad_recommendation",
+                "displayName": "Bad Recommendation",
+                "kind": "test",
+                "summary": "This should fail.",
+                "relatedEntities": ["Actor_Player"],
+                "recommendedActions": [
+                    {
+                        "actionID": "core.self.rest",
+                        "targetDefName": "Actor_Missing",
+                        "reason": "Bad target."
+                    }
+                ]
+            }"#,
+        )?;
+        let error = load_core(&bad_recommendation.path)
+            .expect_err("unknown recommended target should fail");
+        assert!(error.to_string().contains("Actor_Missing"));
+
+        let bad_reason = valid_test_root()?;
+        bad_reason.write(
+            "Goals/bad_reason.json",
+            r#"{
+                "goalID": "test.goal.bad_reason",
+                "displayName": "Bad Reason",
+                "kind": "test",
+                "summary": "This should fail.",
+                "relatedEntities": ["Actor_Player"],
+                "recommendedActions": [
+                    {
+                        "actionID": "core.self.rest",
+                        "targetDefName": "Actor_Player",
+                        "reason": "   "
+                    }
+                ]
+            }"#,
+        )?;
+        let error = load_core(&bad_reason.path).expect_err("empty reason should fail");
+        assert!(error.to_string().contains("recommendedActions.reason"));
+
+        let bad_consequence = valid_test_root()?;
+        bad_consequence.write(
+            "Effects/modify_component_field.json",
+            r#"{
+                "effectType": "modifyComponentField",
+                "displayName": "Modify Component Field",
+                "executor": "engine"
+            }"#,
+        )?;
+        bad_consequence.write(
+            "Goals/bad_consequence.json",
+            r#"{
+                "goalID": "test.goal.bad_consequence",
+                "displayName": "Bad Consequence",
+                "kind": "test",
+                "summary": "This should fail.",
+                "relatedEntities": ["Actor_Player"],
+                "deadline": { "dueWeek": 1 },
+                "deadlineConsequence": {
+                    "summary": "Missing primary entity.",
+                    "timing": { "mode": "immediate" },
+                    "effects": [
+                        {
+                            "type": "modifyComponentField",
+                            "entity": "target",
+                            "component": "Description",
+                            "field": "stress",
+                            "delta": 1
+                        }
+                    ]
+                }
+            }"#,
+        )?;
+        let error =
+            load_core(&bad_consequence.path).expect_err("target effect should require primary");
+        assert!(error.to_string().contains("primaryEntity"));
+
+        Ok(())
+    }
+
+    #[test]
+    fn bundled_goals_define_deadlines_consequences_and_recommendations() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        for goal in loaded.goal_definitions.values() {
+            assert!(goal.deadline.is_some(), "{} needs a deadline", goal.goal_id);
+            assert!(
+                goal.deadline_consequence.is_some(),
+                "{} needs a consequence",
+                goal.goal_id
+            );
+            assert!(
+                !goal.recommended_actions.is_empty(),
+                "{} needs recommended actions",
+                goal.goal_id
+            );
+            assert!(
+                goal.recommended_actions
+                    .iter()
+                    .all(|recommendation| !recommendation.reason.trim().is_empty()),
+                "{} needs recommendation reasons",
+                goal.goal_id
+            );
+        }
+
+        let today = loaded.api_today_view(TodayViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+        })?;
+        assert!(today.goals.iter().all(|goal| goal.deadline.is_some()));
+        assert!(today.goals.iter().all(|goal| goal.consequence.is_some()));
+        assert!(
+            today
+                .goals
+                .iter()
+                .flat_map(|goal| goal.actions.iter())
+                .any(|action| action.recommendation_reason.is_some())
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn goal_deadline_statuses_cover_open_due_overdue_failed_and_complete() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        let aki_goal = loaded
+            .goal_definitions
+            .get("core.goal.aki_library_study_group")
+            .expect("Aki goal should exist")
+            .clone();
+
+        loaded.clock.week = 0;
+        assert_eq!(
+            loaded.goal_status_for_actor(&aki_goal, "Actor_Player"),
+            "open"
+        );
+        loaded.clock.week = 1;
+        assert_eq!(
+            loaded.goal_status_for_actor(&aki_goal, "Actor_Player"),
+            "dueSoon"
+        );
+        loaded.clock.week = 2;
+        assert_eq!(
+            loaded.goal_status_for_actor(&aki_goal, "Actor_Player"),
+            "dueNow"
+        );
+        loaded.clock.week = 3;
+        assert_eq!(
+            loaded.goal_status_for_actor(&aki_goal, "Actor_Player"),
+            "overdue"
+        );
+        loaded.goal_states.push(GoalRuntimeState {
+            goal_id: aki_goal.goal_id.clone(),
+            actor_def_name: "Actor_Player".to_owned(),
+            missed_at_week: Some(2),
+            consequence_applied_at_week: Some(3),
+        });
+        assert_eq!(
+            loaded.goal_status_for_actor(&aki_goal, "Actor_Player"),
+            "failed"
+        );
+        loaded
+            .modify_component_field("Actor_Player", "Knowledge", "akiLibraryStudyGroup", 1)
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        assert_eq!(
+            loaded.goal_status_for_actor(&aki_goal, "Actor_Player"),
+            "complete"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn immediate_deadline_consequence_applies_once_at_week_end() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let before_trust =
+            relationship_i64(&loaded, "Actor_Player", "Actor_Kenji", "trust").unwrap();
+
+        let resolution = loaded.resolve_week("Actor_Player", &[])?;
+        let resolved = resolution.resolved_game;
+        let after_trust =
+            relationship_i64(&resolved, "Actor_Player", "Actor_Kenji", "trust").unwrap();
+        assert_eq!(after_trust, before_trust - 3);
+        assert!(resolution.goal_deadlines.iter().any(|record| {
+            record.goal_id == "core.goal.kenji_courtyard_argument"
+                && record.status == "failed"
+                && record
+                    .events
+                    .iter()
+                    .any(|event| event.event_type == "core.event.goal_consequence_applied")
+        }));
+        assert_eq!(
+            resolved
+                .goal_runtime_state("core.goal.kenji_courtyard_argument", "Actor_Player")
+                .and_then(|state| state.consequence_applied_at_week),
+            Some(1)
+        );
+
+        let second_resolution = resolved.resolve_week("Actor_Player", &[])?;
+        assert!(
+            !second_resolution
+                .goal_deadlines
+                .iter()
+                .any(|record| record.goal_id == "core.goal.kenji_courtyard_argument")
+        );
+        assert_eq!(
+            relationship_i64(
+                &second_resolution.resolved_game,
+                "Actor_Player",
+                "Actor_Kenji",
+                "trust"
+            ),
+            Some(after_trust)
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn delayed_deadline_consequence_waits_until_configured_week() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        loaded
+            .modify_component_field("Actor_Player", "Knowledge", "kenjiCourtyardArgument", 1)
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        loaded
+            .modify_component_field("Actor_Player", "Knowledge", "sportsTryoutPractice", 1)
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+
+        let week_one = loaded.resolve_week("Actor_Player", &[])?;
+        assert!(
+            week_one
+                .resolved_game
+                .goal_runtime_state("core.goal.aki_library_study_group", "Actor_Player")
+                .is_none()
+        );
+
+        let week_two = week_one.resolved_game.resolve_week("Actor_Player", &[])?;
+        let after_week_two = week_two.resolved_game;
+        let state = after_week_two
+            .goal_runtime_state("core.goal.aki_library_study_group", "Actor_Player")
+            .expect("Aki goal should be marked missed");
+        assert_eq!(state.missed_at_week, Some(2));
+        assert_eq!(state.consequence_applied_at_week, None);
+        assert!(week_two.goal_deadlines.iter().any(|record| {
+            record.goal_id == "core.goal.aki_library_study_group" && record.status == "overdue"
+        }));
+
+        let week_three = after_week_two.resolve_week("Actor_Player", &[])?;
+        let state = week_three
+            .resolved_game
+            .goal_runtime_state("core.goal.aki_library_study_group", "Actor_Player")
+            .expect("Aki goal should still have state");
+        assert_eq!(state.consequence_applied_at_week, Some(3));
+        assert!(week_three.goal_deadlines.iter().any(|record| {
+            record.goal_id == "core.goal.aki_library_study_group"
+                && record.status == "failed"
+                && record
+                    .events
+                    .iter()
+                    .any(|event| event.event_type == "core.event.goal_consequence_applied")
+        }));
+        let story = week_three
+            .resolved_game
+            .api_story_feed_view(StoryFeedViewRequest {
+                actor_def_name: "Actor_Player".to_owned(),
+                cursor: None,
+                limit: Some(6),
+            })?;
+        assert!(story.items.iter().any(|item| {
+            item.id == "goal-deadline:Actor_Player:core.goal.aki_library_study_group"
+        }));
+
+        Ok(())
+    }
+
+    #[test]
+    fn completed_goal_does_not_apply_deadline_consequence() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        loaded
+            .modify_component_field("Actor_Player", "Knowledge", "kenjiCourtyardArgument", 1)
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+
+        let resolution = loaded.resolve_week("Actor_Player", &[])?;
+        assert!(
+            !resolution
+                .goal_deadlines
+                .iter()
+                .any(|record| record.goal_id == "core.goal.kenji_courtyard_argument")
+        );
+        assert!(
+            resolution
+                .resolved_game
+                .goal_runtime_state("core.goal.kenji_courtyard_argument", "Actor_Player")
+                .is_none()
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn save_load_preserves_goal_state_and_defaults_old_saves() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        loaded.goal_states.push(GoalRuntimeState {
+            goal_id: "core.goal.kenji_courtyard_argument".to_owned(),
+            actor_def_name: "Actor_Player".to_owned(),
+            missed_at_week: Some(1),
+            consequence_applied_at_week: Some(1),
+        });
+        let reloaded =
+            LoadedGame::from_save_data(load_bundled_seed_data()?, loaded.to_save_data())?;
+        assert_eq!(reloaded.goal_states.len(), 1);
+        assert_eq!(reloaded.goal_states[0].consequence_applied_at_week, Some(1));
+
+        let mut old_save_value = serde_json::to_value(reloaded.to_save_data())?;
+        old_save_value
+            .as_object_mut()
+            .expect("save should be an object")
+            .remove("goalStates");
+        let old_save: SaveData = serde_json::from_value(old_save_value)?;
+        let old_reloaded = LoadedGame::from_save_data(load_bundled_seed_data()?, old_save)?;
+        assert!(old_reloaded.goal_states.is_empty());
+
+        Ok(())
+    }
+
+    #[test]
+    fn player_entity_pages_keep_unknown_rumors_hidden_until_discovered() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        let hidden = loaded
+            .api_entity_page_view(EntityPageViewRequest {
+                actor_def_name: "Actor_Player".to_owned(),
+                entity_def_name: "Rumor_Kenji_Courtyard_Argument".to_owned(),
+            })
+            .expect_err("unknown rumor page should be hidden from the player");
+        assert_eq!(hidden.code, "hidden_entity");
+
+        let resolved = loaded
+            .resolve_weekly_plan(
+                "Actor_Player",
+                &[pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+            )
+            .expect("rumor discovery should resolve")
+            .resolved_game;
+        let rumor = resolved.api_entity_page_view(EntityPageViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            entity_def_name: "Rumor_Kenji_Courtyard_Argument".to_owned(),
+        })?;
+        assert_eq!(rumor.page_kind, "rumor");
+        assert!(rumor.rumor.is_some());
+        assert!(rumor.actions.iter().all(|action| {
+            action.locked_reason.as_deref()
+                != Some("This action is meant for a different kind of target.")
+        }));
+        assert!(rumor.actions.iter().any(|action| {
+            action.action_id == "core.rumor.ignore_kenji_argument" && action.is_available
+        }));
+        assert!(
+            rumor
+                .goals
+                .iter()
+                .flat_map(|goal| goal.actions.iter())
+                .any(|action| {
+                    action.action_id == "core.rumor.look_for_rumors"
+                        && action.target.def_name == "Zone_Courtyard"
+                        && action.is_available
+                })
+        );
+        assert!(
+            rumor
+                .goals
+                .iter()
+                .flat_map(|goal| goal.actions.iter())
+                .any(|action| {
+                    action.action_id == "core.rumor.confront_kenji_argument"
+                        && action.target.def_name == "Actor_Kenji"
+                        && action.is_available
+                })
+        );
+
+        let aki_resolved = loaded
+            .resolve_weekly_plan(
+                "Actor_Player",
+                &[pick(
+                    "core.rumor.ask_about_aki_library_study_group",
+                    "Zone_Library",
+                )],
+            )
+            .expect("Aki rumor discovery should resolve")
+            .resolved_game;
+        let aki_rumor = aki_resolved.api_entity_page_view(EntityPageViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            entity_def_name: "Rumor_Aki_Library_StudyGroup".to_owned(),
+        })?;
+        assert!(aki_rumor.actions.iter().any(|action| {
+            action.action_id == "core.rumor.ask_about_aki_library_study_group"
+                && action.target.def_name == "Zone_Library"
+                && action.is_available
+        }));
+
+        let story = resolved.api_story_feed_view(StoryFeedViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            cursor: None,
+            limit: Some(3),
+        })?;
+        assert!(
+            story
+                .goals
+                .iter()
+                .any(|goal| goal.id == "core.goal.kenji_courtyard_argument")
+        );
+        assert!(
+            story
+                .items
+                .iter()
+                .any(|item| { item.id == "core.knowledge.kenji_courtyard_argument" })
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn activity_board_reflects_draft_picks_and_week_plan_budget() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let picks = vec![pick("core.social.hang_out", "Actor_Aki")];
+
+        let board = loaded.api_activity_board_view(ActivityBoardViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            picks: picks.clone(),
+        })?;
+        assert_eq!(board.budget.used, 1);
+        assert!(board.budget.remaining >= 0);
+        assert!(!board.goals.is_empty());
+        assert!(board.categories.iter().any(|category| {
+            category.actions.iter().any(|action| {
+                action.action_id == "core.social.hang_out"
+                    && action.target.def_name == "Actor_Aki"
+                    && action.planned_count == 1
+            })
+        }));
+
+        let plan = loaded.api_week_plan_view(WeekPlanViewRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            picks,
+        });
+        assert_eq!(plan.slots.len(), 1);
+        assert!(plan.slots[0].expected_consequence.is_some());
+        assert!(plan.can_resolve);
+
+        Ok(())
+    }
+
+    #[test]
+    fn loads_bundled_rumor_propagation_rules() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        assert!(
+            loaded
+                .rumor_propagation_rules
+                .contains_key("core.rumor_spread.same_location")
+        );
+        assert!(
+            loaded
+                .rumor_propagation_rules
+                .contains_key("core.rumor_spread.weekly_heat_decay")
+        );
+        serde_json::to_value(loaded.api_game_summary())?;
+        Ok(())
+    }
+
+    #[test]
+    fn loads_bundled_aggregate_update_rules() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        assert!(
+            loaded
+                .aggregate_update_rules
+                .contains_key("core.aggregate.low_detail_student_state_drift")
+        );
+        assert!(
+            loaded
+                .aggregate_update_rules
+                .contains_key("core.aggregate.population_group_weekly_mood")
+        );
+        assert!(
+            loaded
+                .world
+                .entity_for_def("PopulationGroup_CampusStudents")
+                .is_some_and(|entity| entity.components.contains_key("PopulationGroup"))
+        );
+        serde_json::to_value(loaded.api_game_summary())?;
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_aggregate_update_rules() -> Result<()> {
+        let duplicate = valid_test_root()?;
+        duplicate.write(
+            "AggregateUpdates/a.json",
+            r#"{
+                "ruleID": "test.aggregate.duplicate",
+                "displayName": "Duplicate A",
+                "targetQuery": { "allComponents": ["Description"] }
+            }"#,
+        )?;
+        duplicate.write(
+            "AggregateUpdates/b.json",
+            r#"{
+                "ruleID": "test.aggregate.duplicate",
+                "displayName": "Duplicate B",
+                "targetQuery": { "allComponents": ["Description"] }
+            }"#,
+        )?;
+        let error = load_core(&duplicate.path).expect_err("duplicate aggregate rule should fail");
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate aggregate update rule")
+        );
+
+        let invalid_timing = valid_test_root()?;
+        invalid_timing.write(
+            "AggregateUpdates/invalid_timing.json",
+            r#"{
+                "ruleID": "test.aggregate.invalid_timing",
+                "displayName": "Invalid Timing",
+                "timing": "daily",
+                "targetQuery": { "allComponents": ["Description"] }
+            }"#,
+        )?;
+        let error = load_core(&invalid_timing.path).expect_err("invalid timing should fail");
+        assert!(error.to_string().contains("uses invalid timing"));
+
+        let unknown_event = valid_test_root()?;
+        unknown_event.write(
+            "AggregateUpdates/unknown_event.json",
+            r#"{
+                "ruleID": "test.aggregate.unknown_event",
+                "displayName": "Unknown Event",
+                "targetQuery": { "allComponents": ["Description"] },
+                "event": { "eventType": "test.event.missing" }
+            }"#,
+        )?;
+        let error = load_core(&unknown_event.path).expect_err("unknown event should fail");
+        assert!(error.to_string().contains("references unknown event type"));
+
+        let unregistered_effect = valid_test_root()?;
+        unregistered_effect.write(
+            "AggregateUpdates/unregistered_effect.json",
+            r#"{
+                "ruleID": "test.aggregate.unregistered_effect",
+                "displayName": "Unregistered Effect",
+                "targetQuery": { "allComponents": ["Description"] },
+                "effects": [{ "type": "testMissingEffect" }]
+            }"#,
+        )?;
+        let error =
+            load_core(&unregistered_effect.path).expect_err("unregistered effect should fail");
+        assert!(error.to_string().contains("uses unregistered effect type"));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_duplicate_rumor_propagation_rule_ids() -> Result<()> {
+        let root = valid_test_root()?;
+        root.write(
+            "RumorPropagation/a.json",
+            r#"{
+                "ruleID": "test.rumor_spread.duplicate",
+                "displayName": "Duplicate A"
+            }"#,
+        )?;
+        root.write(
+            "RumorPropagation/b.json",
+            r#"{
+                "ruleID": "test.rumor_spread.duplicate",
+                "displayName": "Duplicate B"
+            }"#,
+        )?;
+
+        let error = load_core(&root.path).expect_err("duplicate rumor rule should fail");
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate rumor propagation rule")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_rumor_propagation_rule_with_unknown_event_type() -> Result<()> {
+        let root = valid_test_root()?;
+        root.write(
+            "RumorPropagation/unknown_event.json",
+            r#"{
+                "ruleID": "test.rumor_spread.unknown_event",
+                "displayName": "Unknown Event",
+                "trigger": {
+                    "eventTypes": ["test.event.missing"]
+                }
+            }"#,
+        )?;
+
+        let error = load_core(&root.path).expect_err("unknown event should fail");
+        assert!(error.to_string().contains("unknown event type"));
+        Ok(())
+    }
+
+    #[test]
+    fn resolve_week_passively_spreads_rumor_to_named_actor() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        let resolution = loaded.resolve_week(
+            "Actor_Player",
+            &[pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+        )?;
+
+        assert!(
+            resolution
+                .rumor_spreads
+                .iter()
+                .any(|spread| spread.knowledge_id.as_deref()
+                    == Some("core.knowledge.kenji_courtyard_argument")
+                    && spread.recipient.as_deref().is_some_and(|recipient| {
+                        recipient != "Actor_Player"
+                            && resolution
+                                .resolved_game
+                                .actor_knows_topic(
+                                    recipient,
+                                    "core.knowledge.kenji_courtyard_argument",
+                                )
+                                .unwrap_or(false)
+                    }))
+        );
+        assert!(
+            resolution
+                .rumor_spreads
+                .iter()
+                .any(|spread| spread.message.contains("heard about"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn passive_rumor_spread_preserves_known_only_filtering() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        assert!(
+            loaded
+                .api_entity_directory(EntityDirectoryRequest {
+                    actor_context: Some("Actor_Aki".to_owned()),
+                    known_only: true,
+                    tags: vec!["rumor".to_owned()],
+                    kinds: vec!["rumor".to_owned()],
+                })?
+                .entries
+                .is_empty()
+        );
+
+        let resolved = loaded
+            .resolve_week(
+                "Actor_Player",
+                &[pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+            )?
+            .resolved_game;
+
+        let panel = resolved.api_rumors(RumorPanelRequest {
+            actor_def_name: "Actor_Aki".to_owned(),
+        })?;
+        assert!(
+            panel
+                .known_rumors
+                .iter()
+                .any(|rumor| rumor.rumor.def_name == "Rumor_Kenji_Courtyard_Argument")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn aggregate_updates_run_in_resolve_week_only() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        let single_actor = loaded
+            .resolve_weekly_plan("Actor_Player", &[pick("core.self.rest", "Actor_Player")])
+            .map_err(|plan| anyhow::anyhow!("plan unexpectedly invalid: {plan:?}"))?;
+        assert_eq!(
+            int_field(
+                &single_actor.resolved_game,
+                "PopulationGroup_CampusStudents",
+                "PopulationGroup",
+                "mood"
+            ),
+            Some(50)
+        );
+
+        let week = loaded.resolve_week(
+            "Actor_Player",
+            &[pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+        )?;
+        assert!(
+            week.aggregate_updates
+                .iter()
+                .any(|record| record.target == "PopulationGroup_CampusStudents")
+        );
+        assert!(
+            int_field(
+                &week.resolved_game,
+                "PopulationGroup_CampusStudents",
+                "PopulationGroup",
+                "mood"
+            )
+            .is_some_and(|mood| mood > 50)
+        );
+        assert!(loaded.aggregate_update_rules.len() > 0);
+        assert_eq!(
+            int_field(
+                &loaded,
+                "PopulationGroup_CampusStudents",
+                "PopulationGroup",
+                "mood"
+            ),
+            Some(50)
         );
         Ok(())
     }
@@ -7716,6 +19009,9 @@ mod tests {
         let loaded = load_bundled_seed_data()?;
         let one = loaded.api_npc_plans(NpcPlanRequest {
             actor_def_name: Some("Actor_Aki".to_owned()),
+            active_only: false,
+            actor_context: None,
+            picks: Vec::new(),
             show_candidates: true,
         })?;
         assert_eq!(one.len(), 1);
@@ -7725,6 +19021,9 @@ mod tests {
 
         let all = loaded.api_npc_plans(NpcPlanRequest {
             actor_def_name: None,
+            active_only: false,
+            actor_context: None,
+            picks: Vec::new(),
             show_candidates: false,
         })?;
         assert_eq!(all.len(), 19);
@@ -7824,6 +19123,9 @@ mod tests {
         let npc_error = loaded
             .api_npc_plans(NpcPlanRequest {
                 actor_def_name: Some("Actor_Player".to_owned()),
+                active_only: false,
+                actor_context: None,
+                picks: Vec::new(),
                 show_candidates: false,
             })
             .expect_err("player should not be accepted as NPC");
@@ -9257,6 +20559,7 @@ mod tests {
                 action_id: "core.test.player_only".to_owned(),
                 display_name: "Player Only".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -9270,6 +20573,7 @@ mod tests {
                 effects: Vec::new(),
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -9297,6 +20601,7 @@ mod tests {
                 action_id: "core.test.inspect_location".to_owned(),
                 display_name: "Inspect Location".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     any_tags: vec!["subject".to_owned(), "study_location".to_owned()],
@@ -9310,6 +20615,7 @@ mod tests {
                 effects: Vec::new(),
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -9340,6 +20646,7 @@ mod tests {
                 action_id: "core.test.classmate_only".to_owned(),
                 display_name: "Classmate Only".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     all_components: vec!["Description".to_owned()],
@@ -9353,6 +20660,7 @@ mod tests {
                 effects: Vec::new(),
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -9380,6 +20688,7 @@ mod tests {
                 action_id: "core.test.high_energy".to_owned(),
                 display_name: "High Energy".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -9397,6 +20706,7 @@ mod tests {
                 effects: Vec::new(),
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
         loaded.actions.insert(
@@ -9405,6 +20715,7 @@ mod tests {
                 action_id: "core.test.too_tired".to_owned(),
                 display_name: "Too Tired".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -9422,6 +20733,7 @@ mod tests {
                 effects: Vec::new(),
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -9447,6 +20759,7 @@ mod tests {
                 action_id: "core.test.close_friend".to_owned(),
                 display_name: "Close Friend".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     all_tags: vec!["student".to_owned()],
@@ -9466,6 +20779,7 @@ mod tests {
                 effects: Vec::new(),
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
         loaded.actions.insert(
@@ -9474,6 +20788,7 @@ mod tests {
                 action_id: "core.test.best_friend".to_owned(),
                 display_name: "Best Friend".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     all_tags: vec!["student".to_owned()],
@@ -9493,6 +20808,7 @@ mod tests {
                 effects: Vec::new(),
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -9684,6 +21000,238 @@ mod tests {
         assert_eq!(npc_plan.selected_candidate_scores.len(), 5);
         assert!(npc_plan.plan.used <= npc_plan.plan.budget);
         assert!(npc_plan.considered_candidate_count > 0);
+        assert!(!npc_plan.provider_diagnostics.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn bundled_actions_define_npc_candidate_providers() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+
+        assert!(loaded.actions.values().all(|action| {
+            action
+                .npc_candidate_provider
+                .as_ref()
+                .is_some_and(|provider| !provider.sources.is_empty())
+        }));
+        let hang_out = loaded
+            .actions
+            .get("core.social.hang_out")
+            .expect("hang out action should exist");
+        let provider = hang_out
+            .npc_candidate_provider
+            .as_ref()
+            .expect("hang out should define providers");
+        assert_eq!(provider.sources[0].source, "relationshipTargets");
+        assert!(
+            provider
+                .sources
+                .iter()
+                .any(|source| source.source == "nearbyTravel")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_npc_candidate_provider_data() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let mut actions = loaded.actions.clone();
+        actions
+            .get_mut("core.self.rest")
+            .expect("rest action should exist")
+            .npc_candidate_provider = Some(NpcCandidateProvider {
+            sources: vec![NpcCandidateProviderSource {
+                source: "notAProvider".to_owned(),
+                ..NpcCandidateProviderSource::default()
+            }],
+        });
+        let error = validate_action_candidate_providers(&actions, &loaded.entity_definitions)
+            .expect_err("unknown provider source should fail");
+        assert!(error.to_string().contains("unknown provider source"));
+
+        actions
+            .get_mut("core.self.rest")
+            .expect("rest action should exist")
+            .npc_candidate_provider = Some(NpcCandidateProvider {
+            sources: vec![NpcCandidateProviderSource {
+                source: "fixedDefNames".to_owned(),
+                fixed_def_names: vec!["Actor_Missing".to_owned()],
+                ..NpcCandidateProviderSource::default()
+            }],
+        });
+        let error = validate_action_candidate_providers(&actions, &loaded.entity_definitions)
+            .expect_err("unknown fixed target should fail");
+        assert!(error.to_string().contains("unknown target"));
+
+        actions
+            .get_mut("core.self.rest")
+            .expect("rest action should exist")
+            .npc_candidate_provider = Some(NpcCandidateProvider {
+            sources: vec![NpcCandidateProviderSource {
+                source: "self".to_owned(),
+                max_candidates: Some(0),
+                ..NpcCandidateProviderSource::default()
+            }],
+        });
+        let error = validate_action_candidate_providers(&actions, &loaded.entity_definitions)
+            .expect_err("zero maxCandidates should fail");
+        assert!(error.to_string().contains("maxCandidates"));
+        Ok(())
+    }
+
+    #[test]
+    fn npc_candidate_providers_cover_sources_order_dedupe_and_limits() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let travel_rules = loaded.travel_rules().expect("travel rules should load");
+        let target_travel_nodes = loaded
+            .world
+            .entities
+            .iter()
+            .map(|entity| {
+                (
+                    entity.def_name.clone(),
+                    loaded.travel_node_for_entity(&entity.def_name),
+                )
+            })
+            .collect::<IndexMap<_, _>>();
+        let action = ActionDefinition {
+            action_id: "core.test.provider".to_owned(),
+            display_name: "Provider".to_owned(),
+            category: None,
+            presentation: UiPresentation::default(),
+            cost: serde_json::json!({ "weeklyActions": 1 }),
+            valid_target_query: TargetQuery::default(),
+            travel_policy: None,
+            requirements: Vec::new(),
+            effects: Vec::new(),
+            knowledge_gate: None,
+            ai_scoring: None,
+            npc_candidate_provider: Some(NpcCandidateProvider {
+                sources: vec![
+                    NpcCandidateProviderSource {
+                        source: "self".to_owned(),
+                        ..NpcCandidateProviderSource::default()
+                    },
+                    NpcCandidateProviderSource {
+                        source: "fixedDefNames".to_owned(),
+                        fixed_def_names: vec!["Actor_Aki".to_owned(), "Subject_Math".to_owned()],
+                        ..NpcCandidateProviderSource::default()
+                    },
+                    NpcCandidateProviderSource {
+                        source: "byTags".to_owned(),
+                        all_tags: vec!["subject".to_owned()],
+                        max_candidates: Some(2),
+                        ..NpcCandidateProviderSource::default()
+                    },
+                    NpcCandidateProviderSource {
+                        source: "sameLocation".to_owned(),
+                        all_tags: vec!["student".to_owned()],
+                        max_candidates: Some(4),
+                        ..NpcCandidateProviderSource::default()
+                    },
+                    NpcCandidateProviderSource {
+                        source: "relationshipTargets".to_owned(),
+                        all_tags: vec!["student".to_owned()],
+                        max_candidates: Some(4),
+                        ..NpcCandidateProviderSource::default()
+                    },
+                    NpcCandidateProviderSource {
+                        source: "nearbyTravel".to_owned(),
+                        all_tags: vec!["location".to_owned()],
+                        max_weekly_travel_actions: Some(1),
+                        max_candidates: Some(3),
+                        ..NpcCandidateProviderSource::default()
+                    },
+                ],
+            }),
+        };
+        let mut diagnostics = Vec::new();
+        let current_travel_node = loaded.travel_node_for_entity("Actor_Aki");
+        let candidates = loaded.npc_candidate_def_names_for_action(
+            &action,
+            "Actor_Aki",
+            current_travel_node.as_deref(),
+            &travel_rules,
+            &target_travel_nodes,
+            &mut diagnostics,
+        );
+
+        assert_eq!(candidates.first().map(String::as_str), Some("Actor_Aki"));
+        assert_eq!(
+            candidates
+                .iter()
+                .filter(|def_name| def_name.as_str() == "Actor_Aki")
+                .count(),
+            1
+        );
+        assert!(candidates.contains(&"Subject_Math".to_owned()));
+        assert!(diagnostics.iter().any(
+            |diagnostic| diagnostic.source == "sameLocation" && diagnostic.candidate_count > 0
+        ));
+        assert!(diagnostics.iter().any(
+            |diagnostic| diagnostic.source == "nearbyTravel" && diagnostic.candidate_count <= 3
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn missing_npc_candidate_provider_falls_back_compatibly() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let travel_rules = loaded.travel_rules().expect("travel rules should load");
+        let target_travel_nodes = loaded
+            .world
+            .entities
+            .iter()
+            .map(|entity| {
+                (
+                    entity.def_name.clone(),
+                    loaded.travel_node_for_entity(&entity.def_name),
+                )
+            })
+            .collect::<IndexMap<_, _>>();
+        let mut diagnostics = Vec::new();
+        let mut rest = loaded
+            .actions
+            .get("core.self.rest")
+            .expect("rest action should exist")
+            .clone();
+        rest.npc_candidate_provider = None;
+        let self_candidates = loaded.npc_candidate_def_names_for_action(
+            &rest,
+            "Actor_Aki",
+            loaded.travel_node_for_entity("Actor_Aki").as_deref(),
+            &travel_rules,
+            &target_travel_nodes,
+            &mut diagnostics,
+        );
+        assert_eq!(self_candidates, vec!["Actor_Aki"]);
+
+        let exact_action = ActionDefinition {
+            action_id: "core.test.exact".to_owned(),
+            display_name: "Exact".to_owned(),
+            category: None,
+            presentation: UiPresentation::default(),
+            cost: serde_json::json!({ "weeklyActions": 1 }),
+            valid_target_query: TargetQuery {
+                target: Some("Subject_Math".to_owned()),
+                ..TargetQuery::default()
+            },
+            travel_policy: None,
+            requirements: Vec::new(),
+            effects: Vec::new(),
+            knowledge_gate: None,
+            ai_scoring: None,
+            npc_candidate_provider: None,
+        };
+        let exact_candidates = loaded.npc_candidate_def_names_for_action(
+            &exact_action,
+            "Actor_Aki",
+            loaded.travel_node_for_entity("Actor_Aki").as_deref(),
+            &travel_rules,
+            &target_travel_nodes,
+            &mut diagnostics,
+        );
+        assert_eq!(exact_candidates, vec!["Subject_Math"]);
         Ok(())
     }
 
@@ -9721,6 +21269,40 @@ mod tests {
                 .iter()
                 .all(|pick| pick.action_id != "core.academics.study")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn provider_candidates_are_still_filtered_by_action_availability() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        loaded
+            .actions
+            .get_mut("core.academics.study")
+            .expect("study action should exist")
+            .npc_candidate_provider = Some(NpcCandidateProvider {
+            sources: vec![NpcCandidateProviderSource {
+                source: "byTags".to_owned(),
+                all_tags: vec!["student".to_owned()],
+                max_candidates: Some(20),
+                ..NpcCandidateProviderSource::default()
+            }],
+        });
+        loaded
+            .actions
+            .get_mut("core.academics.study")
+            .expect("study action should exist")
+            .ai_scoring = Some(serde_json::json!({ "baseScore": 500 }));
+
+        let npc_plan = loaded.build_npc_weekly_plan("Actor_Aki")?;
+
+        assert!(npc_plan.plan.is_valid);
+        assert!(!npc_plan.picks.iter().any(|pick| {
+            pick.action_id == "core.academics.study"
+                && loaded
+                    .world
+                    .entity_for_def(&pick.target_def_name)
+                    .is_some_and(|entity| tag_values(&entity.components).contains(&"student"))
+        }));
         Ok(())
     }
 
@@ -9805,7 +21387,7 @@ mod tests {
                 .picks
                 .first()
                 .map(|pick| pick.target_def_name.as_str()),
-            Some("Subject_History")
+            Some("Subject_Math")
         );
         Ok(())
     }
@@ -9858,6 +21440,17 @@ mod tests {
             NpcPlanningError::InvalidAiScoring { action_id, message }
                 if action_id == "core.self.rest" && message.contains("object")
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn provider_diagnostics_serialize_cleanly() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let npc_plan = loaded.build_npc_weekly_plan("Actor_Aki")?;
+        let json = serde_json::to_value(&npc_plan.provider_diagnostics)?;
+
+        assert!(json.is_array());
+        assert!(!npc_plan.provider_diagnostics.is_empty());
         Ok(())
     }
 
@@ -10018,6 +21611,266 @@ mod tests {
     }
 
     #[test]
+    fn loads_bundled_simulation_detail_rules() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let rules = loaded
+            .simulation_detail_rules()
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(rules.small_world_full_planning_npc_limit, 100);
+        assert_eq!(rules.active_npc_limit, 64);
+        assert_eq!(rules.focus_npc_limit, 16);
+        assert!(loaded.components.contains_key("SimulationDetail"));
+        assert_eq!(
+            simulation_detail_minimum_tier(
+                loaded
+                    .world
+                    .entity_for_def("Actor_Aki")
+                    .expect("Aki exists"),
+            )
+            .map_err(anyhow::Error::msg)?,
+            Some(2)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_simulation_detail_config_values() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        loaded.configs.insert(
+            "core.simulation_detail_rules".to_owned(),
+            simulation_detail_config(serde_json::json!({
+                "activeNpcLimit": 0,
+                "focusNpcLimit": 16
+            }))?,
+        );
+        let error = loaded
+            .simulation_detail_report("Actor_Player", &[])
+            .expect_err("zero active cap should fail");
+        assert!(error.to_string().contains("activeNpcLimit"));
+
+        let mut loaded = load_bundled_seed_data()?;
+        loaded.configs.insert(
+            "core.simulation_detail_rules".to_owned(),
+            simulation_detail_config(serde_json::json!({
+                "activeNpcLimit": 64,
+                "focusNpcLimit": 65
+            }))?,
+        );
+        let error = loaded
+            .simulation_detail_report("Actor_Player", &[])
+            .expect_err("focus cap above active cap should fail");
+        assert!(error.to_string().contains("focusNpcLimit"));
+
+        let mut loaded = load_bundled_seed_data()?;
+        loaded.configs.insert(
+            "core.simulation_detail_rules".to_owned(),
+            simulation_detail_config(serde_json::json!({
+                "scores": { "sameLocation": -1 }
+            }))?,
+        );
+        let error = loaded
+            .simulation_detail_report("Actor_Player", &[])
+            .expect_err("negative score should fail");
+        assert!(error.to_string().contains("sameLocation"));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_simulation_detail_tiers() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        let aki_id = loaded.world.entity_id_for_def("Actor_Aki").unwrap();
+        loaded.world.entity_mut(aki_id).unwrap().components.insert(
+            "SimulationDetail".to_owned(),
+            serde_json::json!({ "minimumTier": 4 }),
+        );
+
+        let error = loaded
+            .simulation_detail_report("Actor_Player", &[])
+            .expect_err("invalid tier should fail");
+        assert!(error.to_string().contains("minimumTier"));
+        Ok(())
+    }
+
+    #[test]
+    fn simulation_detail_small_world_preserves_all_npc_plans() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let report = loaded.simulation_detail_report("Actor_Player", &[])?;
+        assert_eq!(report.npc_count, 19);
+        assert_eq!(report.planned_npc_count, 19);
+        assert_eq!(
+            loaded
+                .active_npc_actor_def_names("Actor_Player", &[])?
+                .len(),
+            19
+        );
+        let schedule = loaded.build_weekly_schedule(
+            "Actor_Player",
+            &[pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+        )?;
+        assert_eq!(schedule.npc_plans.len(), 19);
+        assert_eq!(schedule.simulation_detail_report.planned_npc_count, 19);
+        Ok(())
+    }
+
+    #[test]
+    fn simulation_detail_large_world_caps_planned_npcs() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        append_test_students(&mut loaded, 150);
+
+        let report = loaded.simulation_detail_report("Actor_Player", &[])?;
+        assert_eq!(report.npc_count, 169);
+        assert_eq!(report.planned_npc_count, 64);
+        assert_eq!(
+            loaded
+                .active_npc_actor_def_names("Actor_Player", &[])?
+                .len(),
+            64
+        );
+
+        let schedule = loaded.build_weekly_schedule(
+            "Actor_Player",
+            &[pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+        )?;
+        assert_eq!(schedule.npc_plans.len(), 64);
+        assert_eq!(schedule.simulation_detail_report.planned_npc_count, 64);
+        Ok(())
+    }
+
+    #[test]
+    fn simulation_detail_forces_player_pick_targets_active() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        append_test_students(&mut loaded, 150);
+        let target = "Actor_TestStudent_0149";
+
+        let report = loaded
+            .simulation_detail_report("Actor_Player", &[pick("core.social.hang_out", target)])?;
+        let assignment = report
+            .assignments
+            .iter()
+            .find(|assignment| assignment.actor.def_name == target)
+            .expect("target assignment should exist");
+        assert!(assignment.is_planned);
+        assert_eq!(assignment.tier, 3);
+        assert!(
+            assignment
+                .reasons
+                .iter()
+                .any(|reason| reason.code == "player_pick_target")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn simulation_detail_scores_relationships_story_and_groups() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        append_test_students(&mut loaded, 150);
+        append_test_relationship(
+            &mut loaded,
+            "Relationship_Test_Player_Focus",
+            "Actor_Player",
+            "Actor_TestStudent_0149",
+            90,
+        );
+
+        let report = loaded.simulation_detail_report("Actor_Player", &[])?;
+        let relationship_actor = report
+            .assignments
+            .iter()
+            .find(|assignment| assignment.actor.def_name == "Actor_TestStudent_0149")
+            .expect("relationship actor should be assigned");
+        assert!(
+            relationship_actor
+                .reasons
+                .iter()
+                .any(|reason| reason.code == "player_relationship")
+        );
+        let aki = report
+            .assignments
+            .iter()
+            .find(|assignment| assignment.actor.def_name == "Actor_Aki")
+            .expect("Aki assignment should exist");
+        assert!(
+            aki.reasons
+                .iter()
+                .any(|reason| reason.code == "minimum_tier")
+        );
+        assert!(
+            aki.reasons
+                .iter()
+                .any(|reason| reason.code == "story_relevance")
+        );
+        assert!(
+            aki.reasons
+                .iter()
+                .any(|reason| reason.code == "group_overlap")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn simulation_detail_assignment_order_is_deterministic() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        append_test_students(&mut loaded, 150);
+
+        let first = loaded.simulation_detail_report("Actor_Player", &[])?;
+        let second = loaded.simulation_detail_report("Actor_Player", &[])?;
+        assert_eq!(
+            first
+                .assignments
+                .iter()
+                .map(|assignment| (
+                    &assignment.actor.def_name,
+                    assignment.tier,
+                    assignment.score
+                ))
+                .collect::<Vec<_>>(),
+            second
+                .assignments
+                .iter()
+                .map(|assignment| (
+                    &assignment.actor.def_name,
+                    assignment.tier,
+                    assignment.score
+                ))
+                .collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn full_npc_weekly_plans_remain_available_for_debugging() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        append_test_students(&mut loaded, 105);
+        assert!(loaded.npc_actor_def_names().len() > 100);
+
+        let all = loaded.build_npc_weekly_plans()?;
+        let active = loaded.build_active_npc_weekly_plans("Actor_Player", &[])?;
+        assert_eq!(all.len(), loaded.npc_actor_def_names().len());
+        assert_eq!(active.len(), 64);
+        Ok(())
+    }
+
+    #[test]
+    fn simulation_detail_report_serializes_and_appears_in_schedule_reports() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let schedule = loaded.build_weekly_schedule(
+            "Actor_Player",
+            &[pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+        )?;
+        let schedule_json = serde_json::to_value(loaded.weekly_schedule_report(&schedule))?;
+        assert!(schedule_json.get("simulationDetail").is_some());
+
+        let week = loaded.api_resolve_week(ResolveWeekRequest {
+            actor_def_name: "Actor_Player".to_owned(),
+            picks: vec![pick("core.rumor.look_for_rumors", "Zone_Courtyard")],
+        })?;
+        let week_json = serde_json::to_value(&week)?;
+        assert!(week_json.get("simulationDetail").is_some());
+        assert!(week_json["schedule"].get("simulationDetail").is_some());
+        Ok(())
+    }
+
+    #[test]
     fn resolve_week_groups_actions_by_round_in_player_first_order() -> Result<()> {
         let loaded = load_bundled_seed_data()?;
         let resolution = loaded.resolve_week(
@@ -10116,6 +21969,75 @@ mod tests {
     }
 
     #[test]
+    fn observed_resolve_week_reports_progress_through_rounds() -> Result<()> {
+        let loaded = load_bundled_seed_data()?;
+        let mut progress = Vec::new();
+        let resolution = loaded.resolve_week_observed(
+            "Actor_Player",
+            &[
+                pick("core.academics.study", "Subject_Math"),
+                pick("core.social.hang_out", "Actor_Aki"),
+            ],
+            &mut |entry| progress.push(entry),
+        )?;
+
+        assert!(resolution.errors.is_empty());
+        assert!(
+            progress
+                .iter()
+                .any(|entry| { entry.phase == ResolveWeekProgressPhase::ValidatingPlan })
+        );
+        assert!(
+            progress
+                .iter()
+                .any(|entry| { entry.phase == ResolveWeekProgressPhase::PlanningNpcs })
+        );
+        assert!(progress.iter().any(|entry| {
+            entry.phase == ResolveWeekProgressPhase::ResolvingRound
+                && entry.current == Some(1)
+                && entry.total == Some(resolution.schedule.round_count)
+        }));
+        assert!(
+            progress
+                .iter()
+                .any(|entry| { entry.phase == ResolveWeekProgressPhase::Finalizing })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn large_world_reactions_stay_with_active_simulation_observers() -> Result<()> {
+        let mut loaded = load_bundled_seed_data()?;
+        append_test_students(&mut loaded, 120);
+        let resolution = loaded.resolve_week(
+            "Actor_Player",
+            &[pick("core.academics.study", "Subject_Math")],
+        )?;
+        let active_observers = resolution
+            .schedule
+            .actor_plans
+            .iter()
+            .map(|plan| plan.actor_def_name.as_str())
+            .collect::<HashSet<_>>();
+
+        assert!(
+            resolution.schedule.simulation_detail_report.npc_count
+                > resolution
+                    .schedule
+                    .simulation_detail_report
+                    .planned_npc_count
+        );
+        assert!(
+            resolution
+                .reactions
+                .iter()
+                .filter(|reaction| reaction.reaction_id == "core.reaction.academic_respect")
+                .all(|reaction| active_observers.contains(reaction.observer_def_name.as_str()))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn same_round_post_reaction_applies_social_reciprocity() -> Result<()> {
         let loaded = load_bundled_seed_data()?;
         let resolution =
@@ -10187,20 +22109,34 @@ mod tests {
     #[test]
     fn final_round_next_start_reactions_create_cleanup_round() -> Result<()> {
         let mut loaded = load_bundled_seed_data()?;
-        let aki_id = loaded
-            .world
-            .entity_id_for_def("Actor_Aki")
-            .expect("Aki should exist");
-        loaded
-            .world
-            .entity_mut(aki_id)
-            .expect("Aki should be mutable")
-            .components
-            .insert(
-                "Tags".to_owned(),
-                serde_json::json!({ "values": ["student", "classmate", "player"] }),
-            );
+        let npc_actor_ids = loaded
+            .npc_actor_def_names()
+            .iter()
+            .filter_map(|def_name| loaded.world.entity_id_for_def(def_name))
+            .collect::<Vec<_>>();
+        for npc_actor_id in npc_actor_ids {
+            let Some(npc) = loaded.world.entity_mut(npc_actor_id) else {
+                continue;
+            };
+            let mut tags = tag_values(&npc.components)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            if !tags.iter().any(|tag| tag == "player") {
+                tags.push("player".to_owned());
+            }
+            npc.components
+                .insert("Tags".to_owned(), serde_json::json!({ "values": tags }));
+        }
         loaded.world.rebuild_indexes();
+
+        let academic_reaction = loaded
+            .reaction_definitions
+            .get_mut("core.reaction.academic_respect")
+            .expect("seed reaction should exist");
+        academic_reaction.observer_query.scope = "participants".to_owned();
+        academic_reaction.observer_query.all_tags.clear();
+        academic_reaction.observer_query.exclude_source = false;
 
         let resolution = loaded.resolve_week(
             "Actor_Player",
@@ -10307,6 +22243,7 @@ mod tests {
                 action_id: "core.test.bad_week_effect".to_owned(),
                 display_name: "Bad Week Effect".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -10325,6 +22262,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -10840,6 +22778,7 @@ mod tests {
                 action_id: "core.bad_cost".to_owned(),
                 display_name: "Bad Cost".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "energy": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -10850,6 +22789,7 @@ mod tests {
                 effects: Vec::new(),
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11118,6 +23058,7 @@ mod tests {
                 action_id: "core.test.bad_event_ref".to_owned(),
                 display_name: "Bad Event Ref".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -11136,6 +23077,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11167,6 +23109,7 @@ mod tests {
                 action_id: "core.test.bad_event_tags".to_owned(),
                 display_name: "Bad Event Tags".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -11186,6 +23129,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11226,6 +23170,7 @@ mod tests {
                 action_id: "core.test.pronoun_check".to_owned(),
                 display_name: "Pronoun Check".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     any_tags: vec!["subject".to_owned()],
@@ -11249,6 +23194,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11289,6 +23235,7 @@ mod tests {
                 action_id: "core.test.literal_binding".to_owned(),
                 display_name: "Literal Binding".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     any_tags: vec!["subject".to_owned()],
@@ -11313,6 +23260,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11352,6 +23300,7 @@ mod tests {
                 action_id: "core.test.missing_template".to_owned(),
                 display_name: "Missing Template".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -11374,6 +23323,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11417,6 +23367,7 @@ mod tests {
                 action_id: "core.test.bad_placeholder".to_owned(),
                 display_name: "Bad Placeholder".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -11439,6 +23390,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11477,6 +23429,7 @@ mod tests {
                 action_id: "core.test.unknown_binding".to_owned(),
                 display_name: "Unknown Binding".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -11499,6 +23452,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11539,6 +23493,7 @@ mod tests {
                 action_id: "core.test.focus".to_owned(),
                 display_name: "Focus".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -11557,6 +23512,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11587,6 +23543,7 @@ mod tests {
                 action_id: "core.test.relate_subject".to_owned(),
                 display_name: "Relate Subject".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     any_tags: vec!["subject".to_owned()],
@@ -11606,6 +23563,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11625,6 +23583,33 @@ mod tests {
                 "interest"
             ),
             Some(3)
+        );
+        let relationship_id = resolution
+            .resolved_game
+            .world
+            .entity_id_for_def("Relationship_Actor_Player_Subject_Math")
+            .expect("created relationship should be indexed by defName");
+        assert_eq!(
+            resolution
+                .resolved_game
+                .world
+                .relationship_index
+                .get(&relationship_pair_key("Actor_Player", "Subject_Math")),
+            Some(&relationship_id)
+        );
+        assert!(
+            resolution
+                .resolved_game
+                .world
+                .relationships_from("Actor_Player")
+                .contains(&relationship_id)
+        );
+        assert!(
+            resolution
+                .resolved_game
+                .world
+                .relationships_to("Subject_Math")
+                .contains(&relationship_id)
         );
         assert!(
             resolution
@@ -11654,6 +23639,7 @@ mod tests {
                 action_id: "core.test.bad_effect".to_owned(),
                 display_name: "Bad Effect".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -11672,6 +23658,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11724,6 +23711,7 @@ mod tests {
                 action_id: "core.test.future".to_owned(),
                 display_name: "Future".to_owned(),
                 category: None,
+                presentation: UiPresentation::default(),
                 cost: serde_json::json!({ "weeklyActions": 1 }),
                 valid_target_query: TargetQuery {
                     target: Some("self".to_owned()),
@@ -11737,6 +23725,7 @@ mod tests {
                 )],
                 knowledge_gate: None,
                 ai_scoring: None,
+                npc_candidate_provider: None,
             },
         );
 
@@ -11823,8 +23812,512 @@ mod tests {
     }
 
     fn load_bundled_seed_data() -> Result<LoadedGame> {
-        let data_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../game/Core");
-        load_core(data_root)
+        load_core(bundled_data_root())
+    }
+
+    fn bundled_data_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../game/Core")
+    }
+
+    #[test]
+    fn loads_bundled_generation_catalog() -> Result<()> {
+        let catalog = load_generation_catalog(bundled_data_root(), &[])?;
+
+        assert_eq!(catalog.name_pools.len(), 3);
+        assert!(
+            catalog
+                .profiles
+                .contains_key("core.world_profile.northbridge_generated_small")
+        );
+        assert!(
+            catalog
+                .profiles
+                .contains_key("core.world_profile.northbridge_benchmark_1k")
+        );
+        assert!(catalog.recipes.contains_key("core.gen.student"));
+        assert!(catalog.recipes.contains_key("core.gen.relationship"));
+        Ok(())
+    }
+
+    #[test]
+    fn generation_catalog_view_lists_profiles_and_serializes() -> Result<()> {
+        let catalog = load_generation_catalog(bundled_data_root(), &[])?;
+        let view = catalog.catalog_view();
+
+        assert_eq!(view.name_pool_count, 3);
+        assert_eq!(view.profile_count, catalog.profiles.len());
+        assert_eq!(view.recipe_count, catalog.recipes.len());
+        let small_profile = view
+            .profiles
+            .iter()
+            .find(|profile| profile.profile_id == "core.world_profile.northbridge_generated_small")
+            .expect("bundled small profile should be listed");
+        assert_eq!(small_profile.display_name, "Northbridge Generated Small");
+        assert_eq!(small_profile.budgets.get("students"), Some(&60));
+        assert_eq!(
+            small_profile.presentation.short_label.as_deref(),
+            Some("GS")
+        );
+        assert_eq!(
+            small_profile.presentation.tagline.as_deref(),
+            Some("A compact generated campus with enough cast density for first-week discovery.")
+        );
+        assert!(
+            small_profile
+                .required_anchors
+                .iter()
+                .any(|anchor| anchor == "Actor_Player")
+        );
+
+        serde_json::to_value(&view)?;
+        Ok(())
+    }
+
+    #[test]
+    fn start_profile_catalog_lists_story_and_generated_profiles() -> Result<()> {
+        let view = load_start_profile_catalog(bundled_data_root(), &[])?;
+
+        let story = view
+            .profiles
+            .iter()
+            .find(|profile| profile.profile_id == "core.start.northbridge_story_seed")
+            .expect("bundled story start should be listed");
+        assert_eq!(story.kind, "story");
+        assert_eq!(story.presentation.short_label.as_deref(), Some("ST"));
+        assert_eq!(
+            story.default_actor_def_name.as_deref(),
+            Some("Actor_Player")
+        );
+
+        let benchmark = view
+            .profiles
+            .iter()
+            .find(|profile| profile.profile_id == "core.world_profile.northbridge_benchmark_1k")
+            .expect("bundled generated benchmark should be listed");
+        assert_eq!(benchmark.kind, "generated");
+        assert_eq!(
+            benchmark.generation_profile_id.as_deref(),
+            Some("core.world_profile.northbridge_benchmark_1k")
+        );
+        assert_eq!(benchmark.presentation.short_label.as_deref(), Some("1K"));
+        assert!(benchmark.generation_profile.is_some());
+
+        assert_eq!(
+            view.profiles
+                .iter()
+                .filter(|profile| profile.profile_id == "core.start.northbridge_story_seed")
+                .count(),
+            1
+        );
+        serde_json::to_value(&view)?;
+        Ok(())
+    }
+
+    #[test]
+    fn generation_request_and_result_views_serialize() -> Result<()> {
+        let generated = generate_world(
+            bundled_data_root(),
+            &[],
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-001",
+        )?;
+        let save_summary = generated
+            .game
+            .save_summary_view(Some("saves/generated_northbridge.json".to_owned()));
+        let result = GeneratedWorldResultView {
+            summary: generated.game.api_game_summary(),
+            save_summary,
+            report: generated.report,
+        };
+        let request = GenerateWorldRequest {
+            profile_id: "core.world_profile.northbridge_generated_small".to_owned(),
+            seed: "northbridge-001".to_owned(),
+            save_path: Some("saves/generated_northbridge.json".to_owned()),
+            data_root: None,
+            generation_mod_roots: Vec::new(),
+        };
+
+        serde_json::to_value(request)?;
+        serde_json::to_value(result)?;
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_duplicate_or_invalid_generation_catalog_data() -> Result<()> {
+        let duplicate_names = TestRoot::new()?;
+        duplicate_names.write(
+            "Generation/Names/a.json",
+            r#"{
+                "poolID": "test.names.first",
+                "nameType": "first",
+                "entries": [
+                    { "id": "test.name.duplicate", "value": "A", "tags": ["test"], "weight": 1 }
+                ]
+            }"#,
+        )?;
+        duplicate_names.write(
+            "Generation/Names/b.json",
+            r#"{
+                "poolID": "test.names.last",
+                "nameType": "last",
+                "entries": [
+                    { "id": "test.name.duplicate", "value": "B", "tags": ["test"], "weight": 1 }
+                ]
+            }"#,
+        )?;
+        let error = load_generation_catalog(&duplicate_names.path, &[])
+            .expect_err("duplicate name entry should fail");
+        assert!(error.to_string().contains("duplicate name entry"));
+
+        let invalid_weight = TestRoot::new()?;
+        invalid_weight.write(
+            "Generation/Names/first.json",
+            r#"{
+                "poolID": "test.names.first",
+                "nameType": "first",
+                "entries": [
+                    { "id": "test.name.zero", "value": "Zero", "tags": ["test"], "weight": 0 }
+                ]
+            }"#,
+        )?;
+        let error = load_generation_catalog(&invalid_weight.path, &[])
+            .expect_err("zero name weight should fail");
+        assert!(error.to_string().contains("weight must be positive"));
+
+        let duplicate_profile = TestRoot::new()?;
+        duplicate_profile.write(
+            "Generation/WorldProfiles/a.json",
+            r#"{ "profileID": "test.profile", "displayName": "Test" }"#,
+        )?;
+        duplicate_profile.write(
+            "Generation/WorldProfiles/b.json",
+            r#"{ "profileID": "test.profile", "displayName": "Duplicate" }"#,
+        )?;
+        let error = load_generation_catalog(&duplicate_profile.path, &[])
+            .expect_err("duplicate profile should fail");
+        assert!(error.to_string().contains("duplicate world profile"));
+
+        let duplicate_recipe = TestRoot::new()?;
+        duplicate_recipe.write(
+            "Generation/Recipes/a.json",
+            r#"{ "recipeID": "test.recipe", "kind": "actor" }"#,
+        )?;
+        duplicate_recipe.write(
+            "Generation/Recipes/b.json",
+            r#"{ "recipeID": "test.recipe", "kind": "actor" }"#,
+        )?;
+        let error = load_generation_catalog(&duplicate_recipe.path, &[])
+            .expect_err("duplicate recipe should fail");
+        assert!(error.to_string().contains("duplicate generation recipe"));
+
+        let invalid_count = TestRoot::new()?;
+        invalid_count.write(
+            "Generation/Recipes/bad_count.json",
+            r#"{ "recipeID": "test.bad_count", "kind": "actor", "count": { "min": 3, "max": 1 } }"#,
+        )?;
+        let error = load_generation_catalog(&invalid_count.path, &[])
+            .expect_err("invalid recipe count should fail");
+        assert!(error.to_string().contains("count.min"));
+
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_unknown_required_generation_anchor() -> Result<()> {
+        let mod_root = TestRoot::new()?;
+        mod_root.write(
+            "Generation/WorldProfiles/bad_anchor.json",
+            r#"{
+                "profileID": "test.profile.bad_anchor",
+                "displayName": "Bad Anchor",
+                "requiredAnchors": ["Actor_Missing"]
+            }"#,
+        )?;
+        let mod_roots = vec![mod_root.path.clone()];
+        let error = generate_world(
+            bundled_data_root(),
+            &mod_roots,
+            "test.profile.bad_anchor",
+            "seed",
+        )
+        .expect_err("unknown required anchor should fail");
+        assert!(error.to_string().contains("Actor_Missing"));
+        Ok(())
+    }
+
+    #[test]
+    fn generated_world_is_deterministic_and_seeded() -> Result<()> {
+        let first = generate_world(
+            bundled_data_root(),
+            &[],
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-001",
+        )?;
+        let second = generate_world(
+            bundled_data_root(),
+            &[],
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-001",
+        )?;
+        let third = generate_world(
+            bundled_data_root(),
+            &[],
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-002",
+        )?;
+
+        assert_eq!(
+            serde_json::to_value(first.game.to_save_data())?,
+            serde_json::to_value(second.game.to_save_data())?
+        );
+        assert_ne!(
+            description_field(
+                first
+                    .game
+                    .world
+                    .entity_for_def("Actor_GeneratedStudent_0001")
+                    .expect("generated student should exist"),
+                "name"
+            ),
+            description_field(
+                third
+                    .game
+                    .world
+                    .entity_for_def("Actor_GeneratedStudent_0001")
+                    .expect("generated student should exist"),
+                "name"
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn observed_generate_world_reports_progress_through_recipes() -> Result<()> {
+        let mut progress = Vec::new();
+        let generated = generate_world_observed(
+            bundled_data_root(),
+            &[],
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-001",
+            &mut |entry| progress.push(entry),
+        )?;
+
+        assert!(!generated.report.created_entities.is_empty());
+        assert!(
+            progress
+                .iter()
+                .any(|entry| { entry.phase == GenerateWorldProgressPhase::LoadingCatalog })
+        );
+        assert!(
+            progress
+                .iter()
+                .any(|entry| { entry.phase == GenerateWorldProgressPhase::LoadingCore })
+        );
+        assert!(progress.iter().any(|entry| {
+            entry.phase == GenerateWorldProgressPhase::GeneratingRecipes
+                && entry.current == Some(1)
+                && entry.total.is_some()
+        }));
+        assert!(
+            progress
+                .iter()
+                .any(|entry| { entry.phase == GenerateWorldProgressPhase::Finalizing })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn generated_world_reaches_profile_budgets_and_preserves_anchors() -> Result<()> {
+        let base = load_bundled_seed_data()?;
+        let generated = generate_world(
+            bundled_data_root(),
+            &[],
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-001",
+        )?;
+        let game = &generated.game;
+
+        assert_eq!(
+            serde_json::to_value(base.world.entity_for_def("Actor_Aki"))?,
+            serde_json::to_value(game.world.entity_for_def("Actor_Aki"))?
+        );
+        assert_eq!(count_tagged_entities(game, "student"), 60);
+        assert_eq!(count_tagged_entities(game, "staff"), 8);
+        assert_eq!(count_generated_clubs(game), 6);
+        assert_eq!(count_tagged_entities(game, "location"), 8);
+        assert_eq!(count_tagged_entities(game, "rumor"), 6);
+        assert_eq!(
+            game.world.entities_with_component("PopulationGroup").len(),
+            8
+        );
+        assert_eq!(
+            game.world.entities_with_component("Relationship").len(),
+            360
+        );
+        assert!(
+            game.world
+                .entity_for_def("Actor_GeneratedStudent_0001")
+                .is_some()
+        );
+        assert_eq!(
+            game.generation_report_view()
+                .expect("generated game should keep a report")
+                .profile_id,
+            "core.world_profile.northbridge_generated_small"
+        );
+        validate_saved_entities(&game.world.entities)?;
+        Ok(())
+    }
+
+    #[test]
+    fn generated_world_saves_loads_and_inspects() -> Result<()> {
+        let generated = generate_world(
+            bundled_data_root(),
+            &[],
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-001",
+        )?;
+        let root = TestRoot::new()?;
+        let save_path = root.path.join("generated.json");
+        save_game_to_path(&generated.game, &save_path)?;
+
+        let loaded = load_game_from_path(bundled_data_root(), &save_path)?;
+        assert!(
+            loaded
+                .world
+                .entity_for_def("Actor_GeneratedStudent_0001")
+                .is_some()
+        );
+        let inspected =
+            loaded.inspect_entity("Actor_GeneratedStudent_0001", Some("Actor_Player"))?;
+        assert_eq!(inspected.kind, "student");
+        assert!(
+            inspected
+                .relationships
+                .iter()
+                .any(|relationship| relationship.relationship.def_name.contains("Relationship_"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn generated_world_npc_planning_uses_bounded_provider_candidates() -> Result<()> {
+        let generated = generate_world(
+            bundled_data_root(),
+            &[],
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-001",
+        )?;
+        let game = &generated.game;
+        let npc_plan = game.build_npc_weekly_plan("Actor_GeneratedStudent_0001")?;
+        let broad_scan_upper_bound =
+            game.world.entities.len() * game.actions.len() * npc_plan.plan.budget as usize;
+
+        assert!(npc_plan.plan.is_valid);
+        assert!(npc_plan.considered_candidate_count > 0);
+        assert!(
+            npc_plan.considered_candidate_count < broad_scan_upper_bound / 4,
+            "provider candidates should be substantially below all-entity scans"
+        );
+        assert!(!npc_plan.provider_diagnostics.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn generation_mod_roots_extend_names_and_recipes() -> Result<()> {
+        let mod_root = TestRoot::new()?;
+        mod_root.write(
+            "Generation/Names/extra_first.json",
+            r#"{
+                "poolID": "mod.names.first",
+                "nameType": "first",
+                "entries": [
+                    { "id": "mod.name.first.liora", "value": "Liora", "tags": ["northbridge"], "weight": 1 }
+                ]
+            }"#,
+        )?;
+        let mod_roots = vec![mod_root.path.clone()];
+        let catalog = load_generation_catalog(bundled_data_root(), &mod_roots)?;
+        assert!(catalog.name_pools.contains_key("mod.names.first"));
+        Ok(())
+    }
+
+    #[test]
+    fn modded_museum_recipe_appears_only_when_conditions_pass() -> Result<()> {
+        let museum_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../game/Mods/Museum");
+        let generated = generate_world(
+            bundled_data_root(),
+            &[museum_root],
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-001",
+        )?;
+        assert!(
+            generated
+                .game
+                .world
+                .entity_for_def("Zone_Museum_Northbridge")
+                .is_some()
+        );
+
+        let blocked_root = TestRoot::new()?;
+        blocked_root.write(
+            "Generation/Recipes/museum_blocked.json",
+            r#"{
+                "recipeID": "museum.blocked",
+                "kind": "place",
+                "tags": ["location", "museum"],
+                "count": { "fixed": 1 },
+                "conditions": {
+                    "requiresEntity": ["City_Northbridge"],
+                    "requiresAncestorTags": ["city"],
+                    "requiresPopulationAtLeast": 999999
+                },
+                "placement": { "parentQuery": { "allTags": ["city"] } },
+                "defNameTemplate": "Zone_Museum_Blocked",
+                "components": {
+                    "Description": { "name": "Blocked Museum", "pronouns": "it/it/its/its/itself" },
+                    "Tags": { "values": ["location", "museum"] }
+                }
+            }"#,
+        )?;
+        let blocked_roots = vec![blocked_root.path.clone()];
+        let blocked = generate_world(
+            bundled_data_root(),
+            &blocked_roots,
+            "core.world_profile.northbridge_generated_small",
+            "northbridge-001",
+        )?;
+        assert!(
+            blocked
+                .game
+                .world
+                .entity_for_def("Zone_Museum_Blocked")
+                .is_none()
+        );
+        assert!(
+            blocked
+                .report
+                .skipped_recipes
+                .iter()
+                .any(|recipe| recipe.recipe_id == "museum.blocked")
+        );
+        Ok(())
+    }
+
+    fn count_tagged_entities(loaded: &LoadedGame, tag: &str) -> usize {
+        loaded.world.entities_with_tag(tag).len()
+    }
+
+    fn count_generated_clubs(loaded: &LoadedGame) -> usize {
+        loaded
+            .world
+            .entities
+            .iter()
+            .filter(|entity| {
+                tag_values(&entity.components).contains(&"club")
+                    && !entity.components.contains_key("Relationship")
+            })
+            .count()
     }
 
     fn action_names(actions: Vec<ActionAffordance>) -> Vec<String> {
@@ -11847,6 +24340,20 @@ mod tests {
             action_id: action_id.to_owned(),
             target_def_name: target_def_name.to_owned(),
         }
+    }
+
+    fn relationship_i64(
+        game: &LoadedGame,
+        source_def_name: &str,
+        target_def_name: &str,
+        field: &str,
+    ) -> Option<i64> {
+        let entity_id = game.find_relationship_entity(source_def_name, target_def_name)?;
+        game.world
+            .entity(entity_id)
+            .and_then(|entity| entity.components.get("Relationship"))
+            .and_then(|relationship| relationship.get(field))
+            .and_then(Value::as_i64)
     }
 
     fn requirement(requirement_type: &str, pairs: Vec<(&str, Value)>) -> ActionRequirement {
@@ -12038,6 +24545,141 @@ mod tests {
         loaded.world.entities.push(RuntimeEntity {
             id,
             def_name: def_name.to_owned(),
+            components,
+        });
+        loaded.world.rebuild_indexes();
+    }
+
+    fn simulation_detail_config(value: Value) -> Result<ConfigDefinition> {
+        Ok(ConfigDefinition {
+            id: "core.simulation_detail_rules".to_owned(),
+            display_name: Some("simulation detail rules".to_owned()),
+            data: serde_json::from_value(value)?,
+        })
+    }
+
+    fn append_test_students(loaded: &mut LoadedGame, count: usize) {
+        let start_id = loaded
+            .world
+            .entities
+            .iter()
+            .map(|entity| entity.id.0)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        for index in 0..count {
+            let ordinal = index + 1;
+            let def_name = format!("Actor_TestStudent_{ordinal:04}");
+            let club_id = match index % 4 {
+                0 => "study_group",
+                1 => "literature_club",
+                2 => "sports_club",
+                _ => "student_council",
+            };
+            let mut components = IndexMap::new();
+            components.insert(
+                "Description".to_owned(),
+                serde_json::json!({
+                    "name": format!("Test Student {ordinal}"),
+                    "pronouns": "they/them/their/theirs/themselves"
+                }),
+            );
+            components.insert(
+                "Location".to_owned(),
+                serde_json::json!({ "parentID": "Zone_Homeroom1A" }),
+            );
+            components.insert(
+                "StudentProfile".to_owned(),
+                serde_json::json!({
+                    "gradeYear": 1,
+                    "homeroom": "1-A",
+                    "clubID": club_id,
+                    "traits": ["generated"]
+                }),
+            );
+            components.insert(
+                "StudentState".to_owned(),
+                serde_json::json!({ "stress": 30, "energy": 60 }),
+            );
+            components.insert(
+                "Academics".to_owned(),
+                serde_json::json!({
+                    "math": 45,
+                    "science": 45,
+                    "literature": 45,
+                    "history": 45,
+                    "physicalEducation": 45
+                }),
+            );
+            components.insert(
+                "SocialProfile".to_owned(),
+                serde_json::json!({
+                    "confidence": 40,
+                    "popularity": 35,
+                    "discipline": 50,
+                    "kindness": 55
+                }),
+            );
+            components.insert(
+                "Knowledge".to_owned(),
+                serde_json::json!({
+                    "kenjiCourtyardArgument": 0,
+                    "akiLibraryStudyGroup": 0,
+                    "sportsTryoutPractice": 0
+                }),
+            );
+            components.insert(
+                "Tags".to_owned(),
+                serde_json::json!({ "values": ["student", "classmate", "generated"] }),
+            );
+            loaded.world.entities.push(RuntimeEntity {
+                id: EntityId(start_id + index as u64),
+                def_name,
+                components,
+            });
+        }
+        loaded.world.rebuild_indexes();
+    }
+
+    fn append_test_relationship(
+        loaded: &mut LoadedGame,
+        relationship_def_name: &str,
+        source_def_name: &str,
+        target_def_name: &str,
+        familiarity: i64,
+    ) {
+        let id = EntityId(
+            loaded
+                .world
+                .entities
+                .iter()
+                .map(|entity| entity.id.0)
+                .max()
+                .unwrap_or(0)
+                + 1,
+        );
+        let mut components = IndexMap::new();
+        components.insert(
+            "Relationship".to_owned(),
+            serde_json::json!({
+                "sourceID": source_def_name,
+                "targetID": target_def_name,
+                "trust": 20,
+                "familiarity": familiarity,
+                "respect": 20,
+                "affection": 10,
+                "rivalry": 0,
+                "gossip": 0,
+                "tags": ["test"]
+            }),
+        );
+        components.insert(
+            "Tags".to_owned(),
+            serde_json::json!({ "values": ["relationship"] }),
+        );
+        loaded.world.entities.push(RuntimeEntity {
+            id,
+            def_name: relationship_def_name.to_owned(),
             components,
         });
         loaded.world.rebuild_indexes();

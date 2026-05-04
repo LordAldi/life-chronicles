@@ -1,0 +1,23 @@
+{
+  "ruleID": "core.aggregate.population_group_project_progress",
+  "displayName": "Population Group Project Progress",
+  "timing": "weeklyEnd",
+  "targetQuery": {
+    "populationGroups": true,
+    "allComponents": ["PopulationGroup"]
+  },
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "target",
+      "component": "PopulationGroup",
+      "field": "projectProgress",
+      "delta": 1,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "output": {
+    "message": "{target.name} made slow background progress."
+  }
+}

@@ -37,5 +37,11 @@
         "study_location"
       ]
     }
+  },
+  "presentation": {
+    "tone": "mind",
+    "icon": "HR",
+    "shortLabel": "HR",
+    "pageSubtitle": "Home Room"
   }
 }

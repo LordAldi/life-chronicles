@@ -70,5 +70,19 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "self"
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "body",
+    "icon": "BO",
+    "shortLabel": "BO",
+    "categoryLabel": "Body",
+    "sortPriority": 60
+  }
 }

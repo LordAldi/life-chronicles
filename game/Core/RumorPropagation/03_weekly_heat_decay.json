@@ -1,0 +1,14 @@
+{
+  "ruleID": "core.rumor_spread.weekly_heat_decay",
+  "displayName": "Weekly Rumor Heat Decay",
+  "trigger": {
+    "timing": "weeklyEnd"
+  },
+  "recipientQuery": {
+    "scope": "allNamedActors"
+  },
+  "rumorEffect": {
+    "weeklyDecayDelta": -1,
+    "minHeat": 0
+  }
+}

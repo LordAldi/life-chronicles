@@ -47,6 +47,11 @@
       "akiLibraryStudyGroup": 0,
       "sportsTryoutPractice": 0
     },
+    "SimulationDetail": {
+      "minimumTier": 2,
+      "storyFocus": true,
+      "note": "Kenji is connected to the first rumor prototype."
+    },
     "Tags": {
       "values": [
         "student",
@@ -55,5 +60,11 @@
         "kenji"
       ]
     }
+  },
+  "presentation": {
+    "tone": "rumor",
+    "icon": "KJ",
+    "shortLabel": "KJ",
+    "pageSubtitle": "Rumor Anchor"
   }
 }

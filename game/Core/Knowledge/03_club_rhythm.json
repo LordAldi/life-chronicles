@@ -1,0 +1,8 @@
+{
+  "knowledgeID": "core.knowledge.club_rhythm",
+  "displayName": "Club rhythm",
+  "component": "Knowledge",
+  "field": "clubRhythm",
+  "minimum": 1,
+  "redactions": []
+}

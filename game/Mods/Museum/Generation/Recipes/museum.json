@@ -1,0 +1,32 @@
+{
+  "recipeID": "museum.gen.place",
+  "kind": "place",
+  "tags": ["location", "public_place", "museum", "generated"],
+  "count": { "fixed": 1 },
+  "conditions": {
+    "requiresEntity": ["City_Northbridge"],
+    "requiresAncestorTags": ["city"],
+    "requiresPopulationAtLeast": 50,
+    "unique": true
+  },
+  "placement": {
+    "parentQuery": {
+      "allTags": ["city"]
+    }
+  },
+  "defNameTemplate": "Zone_Museum_Northbridge",
+  "components": {
+    "Description": {
+      "name": "Northbridge Museum",
+      "definiteName": "the Northbridge Museum",
+      "indefiniteName": "a city museum",
+      "pronouns": "it/it/its/its/itself"
+    },
+    "TravelNode": {
+      "nodeType": "public_place"
+    },
+    "Tags": {
+      "values": ["location", "public_place", "museum", "rumor_source"]
+    }
+  }
+}

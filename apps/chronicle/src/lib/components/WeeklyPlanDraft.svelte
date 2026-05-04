@@ -1,22 +1,45 @@
 <script lang="ts">
-  import type { DraftPlanPick, WeeklyPlanEntryReportView, WeeklyPlanReportView } from "../api";
+  import EntityLink from "./EntityLink.svelte";
+  import type {
+    ApiErrorView,
+    DraftPlanPick,
+    EntityReferenceView,
+    WeeklyPlanEntryReportView,
+    WeeklyPlanReportView
+  } from "../api";
 
   export let report: WeeklyPlanReportView | null = null;
   export let draftPicks: DraftPlanPick[] = [];
   export let onRemove: (index: number) => void = () => {};
   export let onMoveUp: (index: number) => void = () => {};
   export let onMoveDown: (index: number) => void = () => {};
+  export let onOpenEntity: (defName: string) => void = () => {};
 
   function entryFor(index: number): WeeklyPlanEntryReportView | undefined {
     return report?.entries.find((entry) => entry.slot === index + 1);
   }
 
-  function pathText(entry: WeeklyPlanEntryReportView): string {
-    const path = entry.travel?.path ?? [];
-    if (path.length === 0) {
-      return "";
+  function pathPoints(entry: WeeklyPlanEntryReportView): EntityReferenceView[] {
+    return entry.travel?.path ?? [];
+  }
+
+  function friendlyError(error: ApiErrorView): string {
+    if (error.code === "unavailable_action_target") {
+      if (error.message.includes("different kind of target") || error.message.includes("target query")) {
+        return "One pick does not fit that target. Choose a different target or action.";
+      }
+      return error.message.replace(/Action ([^ ]+) is not available/, "That action is not available");
     }
-    return path.map((point) => point.displayName).join(" -> ");
+    if (error.code === "budget_exceeded") {
+      return error.message.replace("Plan uses", "This week uses");
+    }
+    if (error.code === "no_travel_path") {
+      return "One target cannot be reached from the current route.";
+    }
+    if (error.code === "blocked_travel_policy") {
+      return "One pick requires travel that this action does not allow.";
+    }
+    return error.message;
   }
 </script>
 
@@ -33,7 +56,7 @@
   {#if report?.errors.length}
     <div class="planner-error-list" role="status" aria-live="polite">
       {#each report.errors as error}
-        <p>{error.message}</p>
+        <p>{friendlyError(error)}</p>
       {/each}
     </div>
   {/if}
@@ -41,7 +64,7 @@
   {#if draftPicks.length === 0}
     <article class="panel wide-panel">
       <h2>No picks yet</h2>
-      <p class="muted">Choose a target and add an available action to start shaping the week.</p>
+      <p class="muted">The week has not been shaped yet.</p>
     </article>
   {:else}
     <ol class="plan-slot-list">
@@ -51,13 +74,24 @@
           <div class="plan-slot-main">
             <span class="slot-number">Slot {index + 1}</span>
             <strong>{entry?.displayName ?? pick.actionId}</strong>
-            <small>{entry?.target.displayName ?? pick.targetDefName}</small>
+            {#if entry}
+              <small><EntityLink entity={entry.target} variant="subtle" onOpen={onOpenEntity} /></small>
+            {:else}
+              <small>{pick.targetDefName}</small>
+            {/if}
             {#if entry}
               <span class="cost-line">
-                Action {entry.actionWeeklyCost} | Travel {entry.travelWeeklyCost} | Total {entry.totalWeeklyCost}
+                Action {entry.actionWeeklyCost} / Travel {entry.travelWeeklyCost} / Total {entry.totalWeeklyCost}
               </span>
-              {#if entry.travel}
-                <em>{pathText(entry)}</em>
+              {#if pathPoints(entry).length > 0}
+                <em class="travel-path">
+                  {#each pathPoints(entry) as point, pointIndex}
+                    {#if pointIndex > 0}
+                      <span>to</span>
+                    {/if}
+                    <EntityLink entity={point} variant="subtle" onOpen={onOpenEntity} />
+                  {/each}
+                </em>
               {/if}
             {:else}
               <span class="cost-line">This pick is not currently valid.</span>

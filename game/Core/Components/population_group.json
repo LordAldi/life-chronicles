@@ -1,0 +1,16 @@
+{
+  "componentName": "PopulationGroup",
+  "storage": "opaque",
+  "schema": "Schemas/Components/population_group.schema.json",
+  "indexedFields": [
+    "groupType"
+  ],
+  "scriptAccess": {
+    "read": true,
+    "write": true
+  },
+  "defaultValue": {
+    "groupType": "background",
+    "count": 0
+  }
+}

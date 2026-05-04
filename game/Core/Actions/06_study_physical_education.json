@@ -68,5 +68,22 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "fixedDefNames",
+        "fixedDefNames": [
+          "Subject_PhysicalEducation"
+        ]
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "mind",
+    "icon": "MI",
+    "shortLabel": "MI",
+    "categoryLabel": "Mind",
+    "sortPriority": 80
+  }
 }

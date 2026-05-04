@@ -85,5 +85,31 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "fixedDefNames",
+        "fixedDefNames": [
+          "Zone_SportsField",
+          "Club_Sports"
+        ]
+      },
+      {
+        "source": "byTags",
+        "anyTags": [
+          "sports_field",
+          "sports_club"
+        ],
+        "maxCandidates": 8
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "body",
+    "icon": "BO",
+    "shortLabel": "BO",
+    "categoryLabel": "Body",
+    "sortPriority": 60
+  }
 }

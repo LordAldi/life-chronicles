@@ -1,0 +1,23 @@
+{
+  "recipeID": "core.gen.relationship",
+  "kind": "relationship",
+  "tags": ["relationship", "generated"],
+  "count": { "fillBudget": "relationshipLinks" },
+  "defNameTemplate": "Relationship_{sourceDefName}_{targetDefName}_{index}",
+  "components": {
+    "Relationship": {
+      "sourceID": { "generate": "entityRef", "query": { "allTags": ["student"] } },
+      "targetID": { "generate": "entityRef", "query": { "allTags": ["student"] } },
+      "trust": { "generate": "intRange", "min": -10, "max": 35 },
+      "familiarity": { "generate": "intRange", "min": 0, "max": 55 },
+      "respect": { "generate": "intRange", "min": 0, "max": 45 },
+      "affection": { "generate": "intRange", "min": 0, "max": 30 },
+      "rivalry": { "generate": "intRange", "min": 0, "max": 20 },
+      "gossip": { "generate": "intRange", "min": 0, "max": 20 },
+      "tags": ["generated"]
+    },
+    "Tags": {
+      "values": ["relationship"]
+    }
+  }
+}

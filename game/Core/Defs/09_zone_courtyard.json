@@ -36,5 +36,11 @@
         "rumor_source"
       ]
     }
+  },
+  "presentation": {
+    "tone": "rumor",
+    "icon": "CY",
+    "shortLabel": "CY",
+    "pageSubtitle": "Rumor Source"
   }
 }

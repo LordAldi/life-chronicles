@@ -1,0 +1,72 @@
+{
+  "goalID": "core.goal.aki_library_study_group",
+  "displayName": "Follow Aki's Library Thread",
+  "kind": "relationship",
+  "summary": "Aki may be connected to a study group forming around the library.",
+  "priority": 88,
+  "tags": [
+    "study",
+    "relationship"
+  ],
+  "relatedEntities": [
+    "Actor_Aki",
+    "Zone_Library",
+    "Rumor_Aki_Library_StudyGroup",
+    "Club_StudyGroup"
+  ],
+  "suggestedActions": [
+    "core.rumor.ask_about_aki_library_study_group",
+    "core.social.study_together"
+  ],
+  "recommendedActions": [
+    {
+      "actionID": "core.rumor.ask_about_aki_library_study_group",
+      "targetDefName": "Zone_Library",
+      "reason": "The library rumor is time-sensitive and can unlock the group before it moves on.",
+      "priority": 100
+    },
+    {
+      "actionID": "core.social.study_together",
+      "targetDefName": "Actor_Aki",
+      "reason": "Studying with Aki keeps the connection warm while you follow the rumor.",
+      "priority": 75
+    }
+  ],
+  "deadline": {
+    "dueWeek": 2,
+    "warningWeeks": 1
+  },
+  "deadlineConsequence": {
+    "summary": "If you wait too long, the study group closes ranks and Aki becomes harder to approach about it.",
+    "timing": {
+      "mode": "delayed",
+      "delayWeeks": 1
+    },
+    "primaryEntity": "Actor_Aki",
+    "effects": [
+      {
+        "type": "modifyRelationshipField",
+        "source": "actor",
+        "target": "target",
+        "field": "respect",
+        "delta": -2,
+        "createIfMissing": true
+      },
+      {
+        "type": "modifyComponentField",
+        "entity": "Actor_Player",
+        "component": "StudentState",
+        "field": "stress",
+        "delta": 2
+      }
+    ]
+  },
+  "completionKnowledge": "core.knowledge.aki_library_study_group",
+  "presentation": {
+    "tone": "social",
+    "icon": "AK",
+    "shortLabel": "AK",
+    "categoryLabel": "Relationship",
+    "sortPriority": 88
+  }
+}

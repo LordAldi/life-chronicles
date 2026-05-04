@@ -1,5 +1,66 @@
 # Releases
 
+## v0.0.4
+
+Status: planned.
+
+Target: playability and navigation pass for generated Life Chronicle worlds.
+
+Planned:
+
+- Entity pages and link-based Chronicle navigation. Planned for Milestone 31.
+- Contextual action planning from entity and story pages. Planned for Milestone 32.
+- Player-facing locked-action reasons and hidden irrelevant actions. Planned for Milestone 33.
+- Story and rumor affordances that answer “what can I do about this?” Planned for Milestone 34.
+- Loading, responsiveness, and performance polish for long operations. Planned for Milestone 35.
+- Generated world readability improvements. Planned for Milestone 36.
+
+Roadmap:
+
+- See `docs/v0.0.4_roadmap.md`.
+
+## v0.0.3
+
+Status: ready to tag.
+
+Target: larger generated Life Chronicle worlds with scalable core planning.
+
+Included:
+
+- Deterministic runtime world generation from data-driven names, profiles, recipes, and authored anchors. Completed in Milestone 24.
+- Data-driven NPC candidate providers and scalable planning benchmarks. Completed in Milestone 25.
+- Desktop New Chronicle flow for generating, saving, loading, and browsing generated worlds. Completed in Milestone 26.
+- Simulation detail tiers and bounded active NPC planning for generated/large worlds. Completed in Milestone 27.
+- Passive rumor spread, event-based knowledge transfer, known-rumor Story UI, and rumor spread recap logs. Completed in Milestone 28.
+- Population groups, aggregate weekly background updates, and compact Background Changes recap logs. Completed in Milestone 29.
+- Release verification script, documented benchmark baselines, final generated-world screenshot smoke coverage, and v0.0.3 version bump. Completed in Milestone 30.
+
+Release checklist:
+
+- `powershell -ExecutionPolicy Bypass -File scripts\verify-v0.0.3.ps1`
+- `git diff --check`
+- Manual desktop smoke:
+  - generate `Northbridge Generated Small` with seed `northbridge-001`
+  - browse a generated student, generated place, and `PopulationGroup_CampusStudents`
+  - resolve a simple rumor plan
+  - confirm Story shows rendered text, rumor spread, reactions, and Background Changes
+  - save and load the generated world
+
+Benchmark baseline:
+
+- See `docs/v0.0.3_benchmark_baseline.md`.
+
+Roadmap:
+
+- See `docs/v0.0.3_roadmap.md`.
+
+Not included:
+
+- Packaged installers.
+- Full mod manager UI.
+- Save migrations.
+- Million-person full-detail weekly planning.
+
 ## v0.0.2
 
 Status: ready to tag.

@@ -1,0 +1,26 @@
+{
+  "defName": "PopulationGroup_LibraryRegulars",
+  "components": {
+    "Description": {
+      "name": "Library Regulars",
+      "definiteName": "the library regulars",
+      "indefiniteName": "library regulars",
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "Location": {
+      "parentID": "Zone_Library"
+    },
+    "PopulationGroup": {
+      "groupType": "place_regulars",
+      "count": 45,
+      "mood": 58,
+      "gossip": 12,
+      "participation": 48,
+      "projectProgress": 12,
+      "unrest": 3
+    },
+    "Tags": {
+      "values": ["population_group", "school_background", "library"]
+    }
+  }
+}

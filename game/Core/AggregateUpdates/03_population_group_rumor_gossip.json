@@ -1,0 +1,40 @@
+{
+  "ruleID": "core.aggregate.population_group_rumor_gossip",
+  "displayName": "Population Group Rumor Gossip",
+  "timing": "weeklyEnd",
+  "targetQuery": {
+    "populationGroups": true,
+    "allComponents": ["PopulationGroup"]
+  },
+  "conditions": [
+    {
+      "type": "weekEventMatches",
+      "eventTags": ["rumor"]
+    }
+  ],
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "target",
+      "component": "PopulationGroup",
+      "field": "gossip",
+      "delta": 2,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "type": "emitAggregateEvent",
+      "eventType": "core.event.aggregate_rumor_mood",
+      "source": "target",
+      "target": "target",
+      "location": "target",
+      "tags": ["rumor"],
+      "payload": {
+        "field": "gossip"
+      }
+    }
+  ],
+  "output": {
+    "message": "{target.name} picked up more background gossip."
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "ruleID": "core.aggregate.low_detail_student_state_drift",
+  "displayName": "Low Detail Student State Drift",
+  "timing": "weeklyEnd",
+  "targetQuery": {
+    "namedActors": true,
+    "allTags": ["student"],
+    "allComponents": ["StudentState"]
+  },
+  "detailTiers": [0, 1],
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "target",
+      "component": "StudentState",
+      "field": "stress",
+      "delta": 1,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "type": "modifyComponentField",
+      "entity": "target",
+      "component": "StudentState",
+      "field": "energy",
+      "delta": -1,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "output": {
+    "message": "{target.name} moved through an ordinary school week in the background."
+  }
+}

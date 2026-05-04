@@ -1,6 +1,8 @@
 <script lang="ts">
   import ActionMenuPreview from "./ActionMenuPreview.svelte";
+  import EntityLink from "./EntityLink.svelte";
   import type {
+    ActionMenuEntryInspectionView,
     ComponentInspectionView,
     EntityPanelView,
     JsonValue,
@@ -10,6 +12,11 @@
   export let panel: EntityPanelView | null = null;
   export let loading = false;
   export let error: string | null = null;
+  export let plannedCounts: Record<string, number> = {};
+  export let showHeading = true;
+  export let onOpenEntity: (defName: string) => void = () => {};
+  export let onPlanAction: (entry: ActionMenuEntryInspectionView, targetDefName: string) => void =
+    () => {};
 
   const hiddenRelationshipFields = new Set(["sourceID", "targetID"]);
 
@@ -40,15 +47,14 @@
     return String(value);
   }
 
-  function relationshipTitle(relationship: RelationshipInspectionView): string {
-    if (relationship.direction === "outgoing") {
-      return `${relationship.source.displayName} -> ${relationship.target.displayName}`;
-    }
-    return `${relationship.source.displayName} -> ${relationship.target.displayName}`;
-  }
-
   function relationshipFields(relationship: RelationshipInspectionView): Array<[string, JsonValue]> {
     return Object.entries(relationship.fields).filter(([field]) => !hiddenRelationshipFields.has(field));
+  }
+
+  function addAction(entry: ActionMenuEntryInspectionView) {
+    if (entity) {
+      onPlanAction(entry, entity.defName);
+    }
   }
 
   $: entity = panel?.entity ?? null;
@@ -63,11 +69,13 @@
   {:else if !entity}
     <p class="empty-note">Select an entry to open its page.</p>
   {:else}
-    <div class="detail-heading">
-      <p class="page-kicker">{entity.kind}</p>
-      <h2>{entity.displayName}</h2>
-      <span>{entity.defName}</span>
-    </div>
+    {#if showHeading}
+      <div class="detail-heading">
+        <p class="page-kicker">{entity.kind}</p>
+        <h2>{entity.displayName}</h2>
+        <span>{entity.defName}</span>
+      </div>
+    {/if}
 
     <div class="tag-row">
       {#each entity.tags as tag}
@@ -78,7 +86,11 @@
     <div class="mini-grid">
       <section class="mini-panel">
         <h3>Location</h3>
-        <p>{entity.parentLocation?.displayName ?? "Not placed"}</p>
+        {#if entity.parentLocation}
+          <EntityLink entity={entity.parentLocation} onOpen={onOpenEntity} />
+        {:else}
+          <p>Not placed</p>
+        {/if}
       </section>
       <section class="mini-panel">
         <h3>Children</h3>
@@ -95,14 +107,14 @@
         <h3>Here</h3>
         <div class="pill-row">
           {#each entity.children as child}
-            <span>{child.displayName}</span>
+            <EntityLink entity={child} onOpen={onOpenEntity} />
           {/each}
         </div>
       </section>
     {/if}
 
-    <section class="readout-section">
-      <h3>Records</h3>
+    <details class="readout-section" open>
+      <summary>Records</summary>
       <div class="component-grid">
         {#each components as component}
           <article class="component-card">
@@ -118,15 +130,19 @@
           </article>
         {/each}
       </div>
-    </section>
+    </details>
 
     {#if entity.relationships.length > 0}
-      <section class="readout-section">
-        <h3>Relationships</h3>
+      <details class="readout-section" open>
+        <summary>Relationships</summary>
         <div class="relationship-list">
           {#each entity.relationships.slice(0, 8) as relationship}
             <article class="relationship-note">
-              <strong>{relationshipTitle(relationship)}</strong>
+              <strong>
+                <EntityLink entity={relationship.source} onOpen={onOpenEntity} />
+                <span class="relationship-arrow">to</span>
+                <EntityLink entity={relationship.target} onOpen={onOpenEntity} />
+              </strong>
               <span>{label(relationship.direction)}</span>
               <dl>
                 {#each relationshipFields(relationship).slice(0, 6) as [field, value]}
@@ -139,9 +155,13 @@
             </article>
           {/each}
         </div>
-      </section>
+      </details>
     {/if}
 
-    <ActionMenuPreview actionMenu={entity.actionMenu} />
+    <ActionMenuPreview
+      actionMenu={entity.actionMenu}
+      {plannedCounts}
+      onAdd={(entry) => addAction(entry)}
+    />
   {/if}
 </section>

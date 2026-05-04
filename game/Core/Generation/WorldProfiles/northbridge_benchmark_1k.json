@@ -1,0 +1,45 @@
+{
+  "profileID": "core.world_profile.northbridge_benchmark_1k",
+  "displayName": "Northbridge Benchmark 1K",
+  "scale": 2,
+  "defaultNameTags": [
+    "northbridge"
+  ],
+  "requiredAnchors": [
+    "Actor_Player",
+    "Actor_Aki",
+    "Actor_Kenji",
+    "School_NorthbridgeHigh"
+  ],
+  "requiredRecipes": [
+    "core.gen.student",
+    "core.gen.staff",
+    "core.gen.public_place",
+    "core.gen.club",
+    "core.gen.rumor",
+    "core.gen.population_group",
+    "core.gen.relationship"
+  ],
+  "budgets": {
+    "students": 1000,
+    "staff": 120,
+    "publicPlaces": 120,
+    "clubs": 120,
+    "rumors": 120,
+    "populationGroups": 160,
+    "relationshipLinks": 1000
+  },
+  "presentation": {
+    "tone": "benchmark",
+    "icon": "1K",
+    "shortLabel": "1K",
+    "categoryLabel": "Generated / Benchmark",
+    "sortPriority": 70,
+    "tagline": "A large benchmark world tuned for paged discovery instead of giant lists.",
+    "details": [
+      "1K students",
+      "Paged discovery",
+      "Stress test"
+    ]
+  }
+}

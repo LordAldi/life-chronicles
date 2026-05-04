@@ -1,0 +1,26 @@
+{
+  "defName": "PopulationGroup_CampusStudents",
+  "components": {
+    "Description": {
+      "name": "Campus Students",
+      "definiteName": "the campus students",
+      "indefiniteName": "campus students",
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "Location": {
+      "parentID": "School_NorthbridgeHigh"
+    },
+    "PopulationGroup": {
+      "groupType": "student_body",
+      "count": 240,
+      "mood": 50,
+      "gossip": 18,
+      "participation": 42,
+      "projectProgress": 8,
+      "unrest": 6
+    },
+    "Tags": {
+      "values": ["population_group", "school_background", "student_body"]
+    }
+  }
+}

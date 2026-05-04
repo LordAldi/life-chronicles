@@ -97,5 +97,61 @@
       "audience": "player"
     }
   ],
-  "knowledgeGate": "core.knowledge.kenji_courtyard_argument"
+  "knowledgeGate": "core.knowledge.kenji_courtyard_argument",
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "relationshipTargets",
+        "allTags": [
+          "student"
+        ],
+        "allComponents": [
+          "Description",
+          "Location"
+        ],
+        "maxCandidates": 10
+      },
+      {
+        "source": "sameLocation",
+        "allTags": [
+          "student"
+        ],
+        "allComponents": [
+          "Description",
+          "Location"
+        ],
+        "maxCandidates": 10
+      },
+      {
+        "source": "nearbyTravel",
+        "allTags": [
+          "student"
+        ],
+        "allComponents": [
+          "Description",
+          "Location"
+        ],
+        "maxWeeklyTravelActions": 1,
+        "maxCandidates": 12
+      },
+      {
+        "source": "byTags",
+        "allTags": [
+          "student"
+        ],
+        "allComponents": [
+          "Description",
+          "Location"
+        ],
+        "maxCandidates": 16
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "rumor",
+    "icon": "RU",
+    "shortLabel": "RU",
+    "categoryLabel": "Rumor",
+    "sortPriority": 90
+  }
 }

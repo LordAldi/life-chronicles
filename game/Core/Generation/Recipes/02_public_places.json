@@ -1,0 +1,22 @@
+{
+  "recipeID": "core.gen.public_place",
+  "kind": "place",
+  "tags": ["location", "public_place", "generated"],
+  "count": { "fillBudget": "publicPlaces" },
+  "placement": { "parentDefName": "School_NorthbridgeHigh" },
+  "defNameTemplate": "Zone_GeneratedPlace_{index}",
+  "components": {
+    "Description": {
+      "name": { "generate": "template", "text": "Generated Place {index}" },
+      "definiteName": { "generate": "template", "text": "Generated Place {index}" },
+      "indefiniteName": { "generate": "template", "text": "a generated place {index}" },
+      "pronouns": "it/it/its/its/itself"
+    },
+    "TravelNode": {
+      "nodeType": "room"
+    },
+    "Tags": {
+      "values": ["location", "public_place", "rumor_source"]
+    }
+  }
+}

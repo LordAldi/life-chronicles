@@ -1,0 +1,26 @@
+{
+  "defName": "PopulationGroup_CafeteriaRegulars",
+  "components": {
+    "Description": {
+      "name": "Cafeteria Regulars",
+      "definiteName": "the cafeteria regulars",
+      "indefiniteName": "cafeteria regulars",
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "Location": {
+      "parentID": "Zone_Cafeteria"
+    },
+    "PopulationGroup": {
+      "groupType": "place_regulars",
+      "count": 70,
+      "mood": 54,
+      "gossip": 24,
+      "participation": 34,
+      "projectProgress": 4,
+      "unrest": 8
+    },
+    "Tags": {
+      "values": ["population_group", "school_background", "cafeteria"]
+    }
+  }
+}

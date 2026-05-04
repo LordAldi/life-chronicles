@@ -1,0 +1,29 @@
+{
+  "recipeID": "core.gen.staff",
+  "kind": "actor",
+  "tags": ["staff", "generated"],
+  "count": { "fillBudget": "staff" },
+  "placement": { "parentDefName": "Zone_ClassroomWing" },
+  "defNameTemplate": "Staff_Generated_{index}",
+  "components": {
+    "Description": {
+      "name": { "generate": "fullName", "firstTags": ["northbridge"], "lastTags": ["northbridge"] },
+      "definiteName": { "generate": "fullName", "firstTags": ["northbridge"], "lastTags": ["northbridge"] },
+      "indefiniteName": { "generate": "fullName", "firstTags": ["northbridge"], "lastTags": ["northbridge"] },
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "StaffProfile": {
+      "role": { "generate": "pickOne", "values": ["teacher", "counselor", "advisor", "administrator"] },
+      "subjectFocus": { "generate": "pickOne", "values": ["math", "science", "literature", "history", "student life"] }
+    },
+    "SocialProfile": {
+      "confidence": { "generate": "intRange", "min": 45, "max": 85 },
+      "popularity": { "generate": "intRange", "min": 35, "max": 75 },
+      "discipline": { "generate": "intRange", "min": 55, "max": 90 },
+      "kindness": { "generate": "intRange", "min": 35, "max": 85 }
+    },
+    "Tags": {
+      "values": ["staff"]
+    }
+  }
+}

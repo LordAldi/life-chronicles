@@ -1,0 +1,25 @@
+{
+  "ruleID": "core.aggregate.low_detail_student_academic_drift",
+  "displayName": "Low Detail Student Academic Drift",
+  "timing": "weeklyEnd",
+  "targetQuery": {
+    "namedActors": true,
+    "allTags": ["student"],
+    "allComponents": ["Academics"]
+  },
+  "detailTiers": [0, 1],
+  "effects": [
+    {
+      "type": "modifyComponentField",
+      "entity": "target",
+      "component": "Academics",
+      "field": "math",
+      "delta": 1,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "output": {
+    "message": "{target.name} kept up with classes in the background."
+  }
+}

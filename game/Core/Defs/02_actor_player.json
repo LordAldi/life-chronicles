@@ -45,7 +45,8 @@
     "Knowledge": {
       "kenjiCourtyardArgument": 0,
       "akiLibraryStudyGroup": 0,
-      "sportsTryoutPractice": 0
+      "sportsTryoutPractice": 0,
+      "clubRhythm": 0
     },
     "Tags": {
       "values": [
@@ -53,5 +54,11 @@
         "player"
       ]
     }
+  },
+  "presentation": {
+    "tone": "self",
+    "icon": "ME",
+    "shortLabel": "ME",
+    "pageSubtitle": "Playable Lead"
   }
 }

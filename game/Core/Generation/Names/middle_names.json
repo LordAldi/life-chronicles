@@ -1,0 +1,11 @@
+{
+  "poolID": "core.names.middle.northbridge",
+  "nameType": "middle",
+  "entries": [
+    { "id": "core.name.middle.asa", "value": "Asa", "tags": ["northbridge"], "weight": 3 },
+    { "id": "core.name.middle.haru", "value": "Haru", "tags": ["northbridge"], "weight": 3 },
+    { "id": "core.name.middle.jun", "value": "Jun", "tags": ["northbridge"], "weight": 3 },
+    { "id": "core.name.middle.kai", "value": "Kai", "tags": ["northbridge"], "weight": 3 },
+    { "id": "core.name.middle.nori", "value": "Nori", "tags": ["northbridge"], "weight": 3 }
+  ]
+}

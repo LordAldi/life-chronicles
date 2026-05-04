@@ -1,0 +1,10 @@
+{
+  "eventType": "core.event.goal_consequence_applied",
+  "displayName": "Goal Consequence Applied",
+  "description": "A missed goal applied its configured deadline consequence.",
+  "defaultTags": [
+    "goal",
+    "deadline",
+    "fallout"
+  ]
+}

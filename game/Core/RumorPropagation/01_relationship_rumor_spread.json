@@ -1,0 +1,41 @@
+{
+  "ruleID": "core.rumor_spread.relationship_targets",
+  "displayName": "Relationship Rumor Spread",
+  "trigger": {
+    "timing": "event",
+    "eventTypes": ["core.event.rumor_shared"],
+    "anyTags": ["rumor"]
+  },
+  "recipientQuery": {
+    "scope": "relationshipTargets",
+    "anchor": "source",
+    "relationshipDirection": "outgoing",
+    "allTags": ["student"],
+    "allComponents": ["Knowledge"],
+    "excludeSource": true,
+    "excludeTarget": true,
+    "onlyMissingKnowledge": true,
+    "maxRecipientsPerEvent": 2,
+    "maxRecipientsPerWeek": 1
+  },
+  "scoring": {
+    "baseScore": 12,
+    "rumorHeatWeight": 1,
+    "relationshipFieldScores": {
+      "gossip": 3,
+      "familiarity": 1,
+      "trust": 1
+    },
+    "socialFieldScores": {
+      "sociability": 1
+    }
+  },
+  "knowledgeEffect": {
+    "knowledgeDelta": 1,
+    "maxKnowledgeValue": 1
+  },
+  "rumorEffect": {
+    "heatDeltaOnTransfer": 1,
+    "minHeat": 0
+  }
+}

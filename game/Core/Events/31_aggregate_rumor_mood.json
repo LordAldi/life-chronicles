@@ -1,0 +1,6 @@
+{
+  "eventType": "core.event.aggregate_rumor_mood",
+  "displayName": "Rumor Mood Shift",
+  "description": "A background group reacted to rumor or gossip activity.",
+  "defaultTags": ["aggregate", "background", "rumor"]
+}

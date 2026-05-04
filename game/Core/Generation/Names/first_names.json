@@ -1,0 +1,22 @@
+{
+  "poolID": "core.names.first.northbridge",
+  "nameType": "first",
+  "entries": [
+    { "id": "core.name.first.akira", "value": "Akira", "tags": ["northbridge"], "weight": 6 },
+    { "id": "core.name.first.iori", "value": "Iori", "tags": ["northbridge"], "weight": 5 },
+    { "id": "core.name.first.mika", "value": "Mika", "tags": ["northbridge"], "weight": 5 },
+    { "id": "core.name.first.ren", "value": "Ren", "tags": ["northbridge"], "weight": 5 },
+    { "id": "core.name.first.yui", "value": "Yui", "tags": ["northbridge"], "weight": 5 },
+    { "id": "core.name.first.naoki", "value": "Naoki", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.first.hina", "value": "Hina", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.first.tsubasa", "value": "Tsubasa", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.first.rina", "value": "Rina", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.first.shin", "value": "Shin", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.first.mio", "value": "Mio", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.first.kana", "value": "Kana", "tags": ["northbridge"], "weight": 4 },
+    { "id": "core.name.first.taiyo", "value": "Taiyo", "tags": ["northbridge"], "weight": 3 },
+    { "id": "core.name.first.rei", "value": "Rei", "tags": ["northbridge"], "weight": 3 },
+    { "id": "core.name.first.mari", "value": "Mari", "tags": ["northbridge"], "weight": 3 },
+    { "id": "core.name.first.sho", "value": "Sho", "tags": ["northbridge"], "weight": 3 }
+  ]
+}

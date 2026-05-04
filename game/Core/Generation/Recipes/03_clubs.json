@@ -1,0 +1,25 @@
+{
+  "recipeID": "core.gen.club",
+  "kind": "group",
+  "tags": ["club", "generated"],
+  "count": { "fillBudget": "clubs" },
+  "placement": { "parentDefName": "Zone_ClassroomWing" },
+  "defNameTemplate": "Club_Generated_{index}",
+  "components": {
+    "Description": {
+      "name": { "generate": "template", "text": "Generated Club {index}" },
+      "definiteName": { "generate": "template", "text": "Generated Club {index}" },
+      "indefiniteName": { "generate": "template", "text": "a generated club {index}" },
+      "pronouns": "it/it/its/its/itself"
+    },
+    "Club": {
+      "clubID": { "generate": "template", "text": "generated_club_{index}" },
+      "advisorID": { "generate": "entityRef", "query": { "allTags": ["staff"] } },
+      "meetingLocationID": { "generate": "entityRef", "query": { "allTags": ["location"], "anyTags": ["study_location", "public_place"] } },
+      "focusTag": "generated_club"
+    },
+    "Tags": {
+      "values": ["club"]
+    }
+  }
+}

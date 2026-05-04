@@ -64,5 +64,22 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "fixedDefNames",
+        "fixedDefNames": [
+          "Rumor_Kenji_Courtyard_Argument"
+        ]
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "rumor",
+    "icon": "RU",
+    "shortLabel": "RU",
+    "categoryLabel": "Rumor",
+    "sortPriority": 90
+  }
 }

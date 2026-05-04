@@ -1,11 +1,12 @@
 [package]
 name = "sim_cli"
-version = "0.0.2"
+version = "0.0.3"
 edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+indexmap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sim_core = { path = "../sim_core" }

@@ -1,0 +1,70 @@
+{
+  "goalID": "core.goal.sports_tryout_rumor",
+  "displayName": "Check The Tryout Rumor",
+  "kind": "opportunity",
+  "summary": "There is talk around the sports field about tryout practice.",
+  "priority": 76,
+  "tags": [
+    "rumor",
+    "sports"
+  ],
+  "relatedEntities": [
+    "Rumor_Coach_Sports_Tryouts",
+    "Zone_SportsField",
+    "Club_Sports",
+    "Subject_PhysicalEducation"
+  ],
+  "suggestedActions": [
+    "core.rumor.listen_for_tryout_rumor",
+    "core.sports.practice"
+  ],
+  "recommendedActions": [
+    {
+      "actionID": "core.rumor.listen_for_tryout_rumor",
+      "targetDefName": "Zone_SportsField",
+      "reason": "The field is where the tryout details are most likely to surface.",
+      "priority": 100
+    },
+    {
+      "actionID": "core.sports.practice",
+      "targetDefName": "Zone_SportsField",
+      "reason": "Practice protects the opportunity even if the rumor stays vague.",
+      "priority": 80
+    }
+  ],
+  "deadline": {
+    "dueWeek": 2,
+    "warningWeeks": 1
+  },
+  "deadlineConsequence": {
+    "summary": "If you miss the early signal, the practice window narrows and your sports reputation slips.",
+    "timing": {
+      "mode": "immediate"
+    },
+    "primaryEntity": "Zone_SportsField",
+    "effects": [
+      {
+        "type": "modifyComponentField",
+        "entity": "Actor_Player",
+        "component": "Reputation",
+        "field": "school",
+        "delta": -2
+      },
+      {
+        "type": "modifyComponentField",
+        "entity": "Rumor_Coach_Sports_Tryouts",
+        "component": "Rumor",
+        "field": "heat",
+        "delta": 2
+      }
+    ]
+  },
+  "completionKnowledge": "core.knowledge.sports_tryout_practice",
+  "presentation": {
+    "tone": "opportunity",
+    "icon": "TR",
+    "shortLabel": "TR",
+    "categoryLabel": "Opportunity",
+    "sortPriority": 76
+  }
+}

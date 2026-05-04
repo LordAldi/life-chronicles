@@ -1,0 +1,70 @@
+{
+  "goalID": "core.goal.kenji_courtyard_argument",
+  "displayName": "Understand Kenji's Argument",
+  "kind": "rumor",
+  "summary": "Find out why the courtyard keeps orbiting Kenji's name.",
+  "priority": 95,
+  "tags": [
+    "rumor",
+    "social"
+  ],
+  "relatedEntities": [
+    "Rumor_Kenji_Courtyard_Argument",
+    "Actor_Kenji",
+    "Zone_Courtyard"
+  ],
+  "suggestedActions": [
+    "core.rumor.look_for_rumors",
+    "core.rumor.confront_kenji_argument"
+  ],
+  "recommendedActions": [
+    {
+      "actionID": "core.rumor.look_for_rumors",
+      "targetDefName": "Zone_Courtyard",
+      "reason": "The courtyard is the fastest place to learn what people actually saw.",
+      "priority": 100
+    },
+    {
+      "actionID": "core.rumor.confront_kenji_argument",
+      "targetDefName": "Actor_Kenji",
+      "reason": "Once you have the thread, talking to Kenji can settle what the rumor is hiding.",
+      "priority": 80
+    }
+  ],
+  "deadline": {
+    "dueWeek": 1,
+    "warningWeeks": 1
+  },
+  "deadlineConsequence": {
+    "summary": "If the argument is ignored, the rumor gets louder and Kenji trusts you less.",
+    "timing": {
+      "mode": "immediate"
+    },
+    "primaryEntity": "Actor_Kenji",
+    "effects": [
+      {
+        "type": "modifyRelationshipField",
+        "source": "actor",
+        "target": "target",
+        "field": "trust",
+        "delta": -3,
+        "createIfMissing": true
+      },
+      {
+        "type": "modifyComponentField",
+        "entity": "Rumor_Kenji_Courtyard_Argument",
+        "component": "Rumor",
+        "field": "heat",
+        "delta": 2
+      }
+    ]
+  },
+  "completionKnowledge": "core.knowledge.kenji_courtyard_argument",
+  "presentation": {
+    "tone": "rumor",
+    "icon": "RU",
+    "shortLabel": "RU",
+    "categoryLabel": "Rumor",
+    "sortPriority": 95
+  }
+}

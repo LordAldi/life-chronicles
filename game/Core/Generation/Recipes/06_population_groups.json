@@ -1,0 +1,32 @@
+{
+  "recipeID": "core.gen.population_group",
+  "kind": "group",
+  "tags": ["population_group", "generated"],
+  "count": { "fillBudget": "populationGroups" },
+  "placement": {
+    "parentQuery": {
+      "allTags": ["location"]
+    }
+  },
+  "defNameTemplate": "PopulationGroup_Generated_{index}",
+  "components": {
+    "Description": {
+      "name": { "generate": "template", "text": "Generated Background Group {index}" },
+      "definiteName": { "generate": "template", "text": "Generated Background Group {index}" },
+      "indefiniteName": { "generate": "template", "text": "a generated background group {index}" },
+      "pronouns": "they/them/their/theirs/themselves"
+    },
+    "PopulationGroup": {
+      "groupType": "generated_background",
+      "count": { "generate": "intRange", "min": 20, "max": 160 },
+      "mood": { "generate": "intRange", "min": 35, "max": 65 },
+      "gossip": { "generate": "intRange", "min": 5, "max": 35 },
+      "participation": { "generate": "intRange", "min": 20, "max": 70 },
+      "projectProgress": { "generate": "intRange", "min": 0, "max": 20 },
+      "unrest": { "generate": "intRange", "min": 0, "max": 20 }
+    },
+    "Tags": {
+      "values": ["population_group", "generated", "school_background"]
+    }
+  }
+}

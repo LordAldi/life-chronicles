@@ -1,0 +1,50 @@
+{
+  "ruleID": "core.rumor_spread.same_location",
+  "displayName": "Same Location Rumor Spread",
+  "trigger": {
+    "timing": "event",
+    "eventTypes": ["core.event.rumor_found", "core.event.rumor_shared"],
+    "anyTags": ["rumor"]
+  },
+  "recipientQuery": {
+    "scope": "sameLocation",
+    "allTags": ["student"],
+    "allComponents": ["Knowledge"],
+    "excludeSource": true,
+    "onlyMissingKnowledge": true,
+    "maxRecipientsPerEvent": 3,
+    "maxRecipientsPerWeek": 1
+  },
+  "scoring": {
+    "baseScore": 20,
+    "rumorHeatWeight": 1,
+    "rumorCredibilityWeight": 1,
+    "sameLocationScore": 10,
+    "relationshipFieldScores": {
+      "gossip": 2,
+      "familiarity": 1,
+      "trust": 1
+    },
+    "socialFieldScores": {
+      "curiosity": 2,
+      "sociability": 1
+    }
+  },
+  "knowledgeEffect": {
+    "knowledgeDelta": 1,
+    "maxKnowledgeValue": 1
+  },
+  "rumorEffect": {
+    "heatDeltaOnTransfer": 1,
+    "minHeat": 0
+  },
+  "relationshipEffects": [
+    {
+      "source": "recipient",
+      "target": "source",
+      "field": "gossip",
+      "delta": 1,
+      "createIfMissing": true
+    }
+  ]
+}

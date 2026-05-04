@@ -55,7 +55,7 @@
       "eventType": "core.event.rumor_found",
       "source": "actor",
       "target": "target",
-      "location": "actor",
+      "location": "target",
       "tags": [
         "rumor"
       ],
@@ -72,5 +72,47 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "sameLocation",
+        "allTags": [
+          "rumor_source"
+        ],
+        "allComponents": [
+          "Location"
+        ],
+        "maxCandidates": 4
+      },
+      {
+        "source": "nearbyTravel",
+        "allTags": [
+          "rumor_source"
+        ],
+        "allComponents": [
+          "Location"
+        ],
+        "maxWeeklyTravelActions": 1,
+        "maxCandidates": 6
+      },
+      {
+        "source": "byTags",
+        "allTags": [
+          "rumor_source"
+        ],
+        "allComponents": [
+          "Location"
+        ],
+        "maxCandidates": 8
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "rumor",
+    "icon": "RU",
+    "shortLabel": "RU",
+    "categoryLabel": "Rumor",
+    "sortPriority": 90
+  }
 }

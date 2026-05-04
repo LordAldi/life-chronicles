@@ -47,7 +47,7 @@
       "eventType": "core.event.rumor_found",
       "source": "actor",
       "target": "target",
-      "location": "actor",
+      "location": "target",
       "tags": [
         "rumor",
         "sports"
@@ -65,5 +65,22 @@
       },
       "audience": "player"
     }
-  ]
+  ],
+  "npcCandidateProvider": {
+    "sources": [
+      {
+        "source": "fixedDefNames",
+        "fixedDefNames": [
+          "Zone_SportsField"
+        ]
+      }
+    ]
+  },
+  "presentation": {
+    "tone": "rumor",
+    "icon": "RU",
+    "shortLabel": "RU",
+    "categoryLabel": "Rumor",
+    "sortPriority": 90
+  }
 }

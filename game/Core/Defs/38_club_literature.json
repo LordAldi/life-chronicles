@@ -22,5 +22,11 @@
         "literature_club"
       ]
     }
+  },
+  "presentation": {
+    "tone": "social",
+    "icon": "CL",
+    "shortLabel": "CL",
+    "pageSubtitle": "Club Circle"
   }
 }
